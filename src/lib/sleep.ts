@@ -1,6 +1,19 @@
 import { detectLang, type Lang, type LangSetting, type Strings } from './i18n';
 
 export type AlarmTone = 'chimes' | 'pulse' | 'radar';
+export type OledStyle = 'soft' | 'dim' | 'red' | 'blackout';
+
+export interface NightNotif {
+  key: string;
+  app: string;
+  title: string;
+  time: string;
+}
+
+export interface NightstandPerms {
+  dnd: boolean;
+  notifAccess: boolean;
+}
 
 export interface SleepPrefs {
   lang: LangSetting;
@@ -16,6 +29,9 @@ export interface SleepPrefs {
   reminderEnabled: boolean;
   guardStartHour: number;
   guardIdleMins: number;
+  nightSilenceNotifs: boolean;
+  nightShowNotifs: boolean;
+  nightOledStyle: OledStyle;
 }
 
 export interface WakeOption {
@@ -76,7 +92,10 @@ export function getDefaultPrefs(): SleepPrefs {
     guardEnabled: true,
     reminderEnabled: true,
     guardStartHour: 23,
-    guardIdleMins: 60
+    guardIdleMins: 60,
+    nightSilenceNotifs: true,
+    nightShowNotifs: true,
+    nightOledStyle: 'dim'
   };
 }
 
@@ -210,9 +229,16 @@ export interface GuardStatus {
 
 declare global {
   interface Window {
+    __lunaNotifs?: (json: string) => void;
     LunaAndroid?: {
       setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
       setKeepScreenOn: (on: boolean) => void;
+      setNightstandActive?: (active: boolean, silenceNotifications: boolean, showNotifications: boolean) => void;
+      setScreenBrightness?: (level: Float32Array[number] | number) => void;
+      getNightstandPermissions?: () => string;
+      openDndSettings?: () => void;
+      openNotifAccessSettings?: () => void;
+      getNightstandNotifications?: () => string;
       syncGuardConfig?: (json: string) => void;
       markAlarmSetTonight?: () => void;
       getGuardStatus?: () => string;
@@ -221,6 +247,15 @@ declare global {
       getAppVersion?: () => string;
       openExternalUrl?: (url: string) => void;
     };
+  }
+}
+
+export function readNightstandPerms(): NightstandPerms | null {
+  if (!window.LunaAndroid?.getNightstandPermissions) return null;
+  try {
+    return JSON.parse(window.LunaAndroid.getNightstandPermissions()) as NightstandPerms;
+  } catch {
+    return null;
   }
 }
 

@@ -3,6 +3,8 @@ import { Clock, Download, Moon, Settings } from 'lucide-react';
 import {
   APK_DOWNLOAD_URL,
   type GuardStatus,
+  type NightNotif,
+  type NightstandPerms,
   type SleepPrefs,
   type SleepSession,
   checkApkUpdate,
@@ -16,6 +18,7 @@ import {
   isNativeAndroid,
   nextOccurrenceMs,
   readNativeGuardStatus,
+  readNightstandPerms,
   resolveLang,
   setClockAlarms,
   syncNativeGuard
@@ -59,12 +62,12 @@ export default function App() {
 
   const [armedTargetMs, setArmedTargetMs] = useState<number | null>(null);
   const [armedLabel, setArmedLabel] = useState('');
-  const [armedCycleText, setArmedCycleText] = useState('');
   const [armedInfo, setArmedInfo] = useState('');
   const [isRinging, setIsRinging] = useState(false);
   const [ringSubtitle, setRingSubtitle] = useState('');
   const [noiseOn, setNoiseOn] = useState(false);
-  const [wakeLockStatus, setWakeLockStatus] = useState('');
+  const [nightNotifs, setNightNotifs] = useState<NightNotif[]>([]);
+  const [nightPerms, setNightPerms] = useState<NightstandPerms | null>(() => readNightstandPerms());
   const [guardStatus, setGuardStatus] = useState<GuardStatus | null>(() => readNativeGuardStatus());
   const [apkUpdate, setApkUpdate] = useState<{ current: string; latest: string; hasUpdate: boolean } | null>(null);
   const [toast, setToast] = useState('');
@@ -121,20 +124,28 @@ export default function App() {
   }, [bedtimes]);
   const activeBedtime = bedtimes.find((b) => b.cycles === selectedBedCycles) || recommendedBedtime;
 
+  useEffect(() => {
+    window.__lunaNotifs = (json: string) => {
+      try {
+        setNightNotifs(JSON.parse(json) as NightNotif[]);
+      } catch {
+        // Ignore
+      }
+    };
+    return () => {
+      delete window.__lunaNotifs;
+    };
+  }, []);
+
   const acquireWakeLock = async () => {
     window.LunaAndroid?.setKeepScreenOn?.(true);
     if ('wakeLock' in navigator) {
       try {
-        const sentinel = await navigator.wakeLock.request('screen');
-        wakeLockRef.current = sentinel;
-        setWakeLockStatus(t.wakeLockOn);
-        sentinel.addEventListener('release', () => setWakeLockStatus(t.bgAudio));
-        return;
+        wakeLockRef.current = await navigator.wakeLock.request('screen');
       } catch {
-        // Fall through
+        // Ignore
       }
     }
-    setWakeLockStatus(window.LunaAndroid ? t.screenAwake : t.bgAudio);
   };
 
   const releaseWakeLock = () => {
@@ -147,6 +158,7 @@ export default function App() {
     const onVis = () => {
       if (document.visibilityState === 'visible') {
         setGuardStatus(readNativeGuardStatus());
+        setNightPerms(readNightstandPerms());
         if (armedTargetMs && !isRinging) acquireWakeLock();
       }
     };
@@ -162,6 +174,7 @@ export default function App() {
         setIsRinging(true);
         setRingSubtitle(armedInfo || t.endOfCycle);
         setNoiseOn(false);
+        window.LunaAndroid?.setNightstandActive?.(false, false, false);
         soundEngine.startAlarm(prefs.tone, prefs.ramp);
       }
     }, 1000);
@@ -176,9 +189,10 @@ export default function App() {
     const hm = fmtHM(new Date(selectedOption.wakeMs));
     setArmedTargetMs(selectedOption.wakeMs);
     setArmedLabel(hm);
-    setArmedCycleText(selectedOption.cycles ? t.cycleCount(selectedOption.cycles) : t.modeNap);
     setArmedInfo(selectedOption.label);
+    setNightNotifs([]);
     acquireWakeLock();
+    window.LunaAndroid?.setNightstandActive?.(true, prefs.nightSilenceNotifs, prefs.nightShowNotifs);
     soundEngine.startKeepAlive(hm, selectedOption.label);
   };
 
@@ -332,6 +346,7 @@ export default function App() {
             prefs={prefs}
             history={history}
             nativeApp={nativeApp}
+            nightPerms={nightPerms}
             apkUpdate={apkUpdate}
             onPatchPrefs={patchPrefs}
             onTestAlarm={() => {
@@ -378,10 +393,13 @@ export default function App() {
           t={t}
           nowText={nowText}
           alarmText={armedLabel}
-          cycleText={armedCycleText}
           remainingMins={remainingMins}
-          wakeLockStatus={wakeLockStatus || t.bgAudio}
+          initialStyle={prefs.nightOledStyle}
+          dndActive={prefs.nightSilenceNotifs && (!nightPerms || nightPerms.dnd)}
+          showNotifs={prefs.nightShowNotifs}
+          notifs={nightNotifs}
           noiseOn={noiseOn}
+          onStyleChange={(style) => patchPrefs({ nightOledStyle: style })}
           onToggleNoise={() => setNoiseOn(soundEngine.toggleBrownNoise())}
           onShift10={() => {
             const nextMs = armedTargetMs + 10 * 60000;
@@ -396,6 +414,8 @@ export default function App() {
             setNoiseOn(false);
             soundEngine.stopKeepAlive();
             releaseWakeLock();
+            window.LunaAndroid?.setNightstandActive?.(false, false, false);
+            setNightNotifs([]);
             setArmedTargetMs(null);
           }}
         />
@@ -413,9 +433,9 @@ export default function App() {
             const hm = fmtHM(new Date(nextMs));
             setArmedTargetMs(nextMs);
             setArmedLabel(hm);
-            setArmedCycleText(t.snooze9m);
             setArmedInfo(t.snooze9m);
             acquireWakeLock();
+            window.LunaAndroid?.setNightstandActive?.(true, prefs.nightSilenceNotifs, prefs.nightShowNotifs);
             soundEngine.startKeepAlive(hm, t.snooze9m);
             showToast(t.toastSnoozed);
           }}
@@ -423,6 +443,7 @@ export default function App() {
             soundEngine.stopAlarmTimers();
             soundEngine.stopKeepAlive();
             releaseWakeLock();
+            window.LunaAndroid?.setNightstandActive?.(false, false, false);
             if (armedTargetMs && armedInfo) recordSession(Date.now(), armedInfo, selectedOption?.mins || 450);
             setIsRinging(false);
             setArmedTargetMs(null);

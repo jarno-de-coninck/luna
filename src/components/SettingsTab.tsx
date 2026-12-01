@@ -1,7 +1,15 @@
 import { Bell, Globe, Volume2 } from 'lucide-react';
 import { Toggle } from './Toggle';
 import { LANG_NAMES, type LangSetting, type Strings } from '../lib/i18n';
-import { fmtDur, fmtHM, type AlarmTone, type SleepPrefs, type SleepSession } from '../lib/sleep';
+import {
+  fmtDur,
+  fmtHM,
+  type AlarmTone,
+  type NightstandPerms,
+  type OledStyle,
+  type SleepPrefs,
+  type SleepSession
+} from '../lib/sleep';
 
 interface ApkUpdateInfo {
   current: string;
@@ -14,6 +22,7 @@ interface Props {
   prefs: SleepPrefs;
   history: SleepSession[];
   nativeApp: boolean;
+  nightPerms: NightstandPerms | null;
   apkUpdate: ApkUpdateInfo | null;
   onPatchPrefs: (patch: Partial<SleepPrefs>) => void;
   onTestAlarm: () => void;
@@ -27,6 +36,7 @@ export function SettingsTab({
   prefs,
   history,
   nativeApp,
+  nightPerms,
   apkUpdate,
   onPatchPrefs,
   onTestAlarm,
@@ -58,6 +68,82 @@ export function SettingsTab({
               </option>
             ))}
           </select>
+        </div>
+      </div>
+
+      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
+            OLED Nightstand
+          </span>
+          <span className="text-[11px] font-medium text-[#c8a2e8] capitalize">{prefs.nightOledStyle}</span>
+        </div>
+
+        <div className="mt-2.5 flex items-center justify-between border-b border-white/[0.06] pb-3 text-[13px]">
+          <div className="pr-2">
+            <div>Silence notifications (calls ring)</div>
+            <div className="text-[11px] text-[#84899e]">Turns on calls-only DND during Nightstand</div>
+            {nativeApp && prefs.nightSilenceNotifs && nightPerms && !nightPerms.dnd && (
+              <button
+                type="button"
+                onClick={() => window.LunaAndroid?.openDndSettings?.()}
+                className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
+              >
+                Allow DND access
+              </button>
+            )}
+          </div>
+          <Toggle
+            checked={prefs.nightSilenceNotifs}
+            onChange={() => onPatchPrefs({ nightSilenceNotifs: !prefs.nightSilenceNotifs })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between border-b border-white/[0.06] py-3 text-[13px]">
+          <div className="pr-2">
+            <div>Show silent notifications on OLED</div>
+            <div className="text-[11px] text-[#84899e]">Minimal dim pills beneath the clock</div>
+            {nativeApp && prefs.nightShowNotifs && nightPerms && !nightPerms.notifAccess && (
+              <button
+                type="button"
+                onClick={() => window.LunaAndroid?.openNotifAccessSettings?.()}
+                className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
+              >
+                Allow notification access
+              </button>
+            )}
+          </div>
+          <Toggle
+            checked={prefs.nightShowNotifs}
+            onChange={() => onPatchPrefs({ nightShowNotifs: !prefs.nightShowNotifs })}
+          />
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2">
+          <span className="text-xs text-[#84899e]">Default OLED display</span>
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { id: 'soft', label: 'Soft' },
+                { id: 'dim', label: 'Dim' },
+                { id: 'red', label: 'Red' },
+                { id: 'blackout', label: 'Black' }
+              ] as { id: OledStyle; label: string }[]
+            ).map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onPatchPrefs({ nightOledStyle: id })}
+                className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
+                  prefs.nightOledStyle === id
+                    ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
+                    : 'border-white/10 bg-white/[0.04] text-[#84899e]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

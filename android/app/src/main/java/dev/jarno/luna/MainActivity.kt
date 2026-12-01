@@ -2,6 +2,7 @@ package dev.jarno.luna
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -21,8 +23,12 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     companion object {
@@ -31,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var webView: WebView
+    private var dndActivatedByLuna = false
+    private var prevInterruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALL
+    private var prevPolicy: NotificationManager.Policy? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,11 +81,25 @@ class MainActivity : AppCompatActivity() {
         setContentView(webView)
         webView.loadUrl(SITE_URL)
 
+        LunaNotifListener.onUpdate = { json ->
+            runOnUiThread {
+                val escaped = JSONObject.quote(json)
+                webView.evaluateJavascript("window.__lunaNotifs && window.__lunaNotifs($escaped);", null)
+            }
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
+    }
+
+    override fun onDestroy() {
+        LunaNotifListener.onUpdate = null
+        LunaNotifListener.captureEnabled = false
+        restoreDndIfNeeded()
+        super.onDestroy()
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -90,6 +113,51 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    private fun setImmersive(enabled: Boolean) {
+        val ctrl = WindowInsetsControllerCompat(window, window.decorView)
+        if (enabled) {
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            ctrl.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun enableCallsOnlyDnd() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) return
+        try {
+            if (!dndActivatedByLuna) {
+                prevInterruptionFilter = nm.currentInterruptionFilter
+                prevPolicy = nm.notificationPolicy
+            }
+            val cats = NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
+                NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS or
+                NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS
+            nm.notificationPolicy = NotificationManager.Policy(
+                cats,
+                NotificationManager.Policy.PRIORITY_SENDERS_ANY,
+                NotificationManager.Policy.PRIORITY_SENDERS_STARRED
+            )
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            dndActivatedByLuna = true
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreDndIfNeeded() {
+        if (!dndActivatedByLuna) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) {
+            dndActivatedByLuna = false
+            return
+        }
+        try {
+            prevPolicy?.let { nm.notificationPolicy = it }
+            nm.setInterruptionFilter(prevInterruptionFilter)
+        } catch (_: Exception) {}
+        dndActivatedByLuna = false
     }
 
     private fun isOnline(): Boolean {
@@ -121,13 +189,73 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setKeepScreenOn(on: Boolean) {
             runOnUiThread {
-                if (on) {
+                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
+        @JavascriptInterface
+        fun setNightstandActive(active: Boolean, silenceNotifications: Boolean, showNotifications: Boolean) {
+            runOnUiThread {
+                setImmersive(active)
+                if (active) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (silenceNotifications) enableCallsOnlyDnd()
+                    LunaNotifListener.clear()
+                    LunaNotifListener.captureEnabled = showNotifications
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
+                    LunaNotifListener.captureEnabled = false
+                    LunaNotifListener.clear()
+                    restoreDndIfNeeded()
                 }
             }
         }
+
+        @JavascriptInterface
+        fun setScreenBrightness(level: Float) {
+            runOnUiThread {
+                window.attributes = window.attributes.apply {
+                    screenBrightness = if (level < 0f) {
+                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    } else {
+                        level.coerceIn(0.01f, 1.0f)
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getNightstandPermissions(): String {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val dnd = nm.isNotificationPolicyAccessGranted
+            val notifAccess = NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity)
+                .contains(packageName)
+            return JSONObject()
+                .put("dnd", dnd)
+                .put("notifAccess", notifAccess)
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun openDndSettings() {
+            runOnUiThread {
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            }
+        }
+
+        @JavascriptInterface
+        fun openNotifAccessSettings() {
+            runOnUiThread {
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            }
+        }
+
+        @JavascriptInterface
+        fun getNightstandNotifications(): String = LunaNotifListener.toJson()
 
         @JavascriptInterface
         fun syncGuardConfig(json: String) {
@@ -142,9 +270,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getGuardStatus(): String {
-            return GuardPrefs.getAutoAlarmSummaryJson(this@MainActivity)
-        }
+        fun getGuardStatus(): String = GuardPrefs.getAutoAlarmSummaryJson(this@MainActivity)
 
         @JavascriptInterface
         fun cancelAutoAlarms() {

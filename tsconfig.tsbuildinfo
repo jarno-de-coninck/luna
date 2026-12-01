@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/main.tsx","./src/components/NightstandView.tsx","./src/components/RingingOverlay.tsx","./src/lib/audio.ts","./src/lib/i18n.ts","./src/lib/sleep.ts"],"version":"5.9.3"}
+{"root":["./src/App.tsx","./src/main.tsx","./src/components/BedtimeTab.tsx","./src/components/NightstandView.tsx","./src/components/RingingOverlay.tsx","./src/components/SettingsTab.tsx","./src/components/SleepTab.tsx","./src/components/Toggle.tsx","./src/lib/audio.ts","./src/lib/i18n.ts","./src/lib/sleep.ts"],"version":"5.9.3"}
