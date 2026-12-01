@@ -1,7 +1,7 @@
 import { AlarmClock, Calendar, Check, Moon } from 'lucide-react';
 import { Toggle } from './Toggle';
 import type { Strings } from '../lib/i18n';
-import { fmtHM, type GuardStatus, type SleepPrefs, type WakeOption } from '../lib/sleep';
+import { buildAlarmTimestamps, fmtHM, nextOccurrenceMs, type GuardStatus, type SleepPrefs, type WakeOption } from '../lib/sleep';
 
 export type SleepMode = 'sleep' | 'nap';
 
@@ -49,7 +49,20 @@ export function SleepTab({
   onCancelAutoAlarm
 }: Props) {
   const activeCount = sleepMode === 'nap' ? 1 : prefs.alarmCount;
-  const selectedTimeStr = selectedOption ? fmtHM(new Date(selectedOption.wakeMs)) : '';
+  const alarmPreviewTimes = selectedOption
+    ? buildAlarmTimestamps(
+        selectedOption.wakeMs,
+        activeCount,
+        prefs.alarmGap,
+        sleepMode === 'sleep' && prefs.deadlineOn && selectedOption.smart
+          ? nextOccurrenceMs(Date.now(), prefs.deadline, 15)
+          : undefined
+      ).map((ms) => fmtHM(new Date(ms)))
+    : [];
+  const selectedTimeStr =
+    alarmPreviewTimes.length > 1
+      ? `${alarmPreviewTimes[0]} - ${alarmPreviewTimes[alarmPreviewTimes.length - 1]}`
+      : alarmPreviewTimes[0] || '';
 
   return (
     <main className="animate-tab flex flex-col gap-3">
@@ -62,8 +75,9 @@ export function SleepTab({
 
       {guardStatus?.autoSetActive && (
         <div className="flex items-center justify-between gap-2 rounded-[14px] border border-emerald-300/30 bg-emerald-300/10 px-3.5 py-2 text-xs">
-          <span className="text-emerald-200">
-            Auto-alarm: <strong>{guardStatus.autoTime}</strong> ({guardStatus.autoCycles} cycles)
+          <span className="text-emerald-200 tabular-nums">
+            {guardStatus.autoCount > 1 ? `${guardStatus.autoCount} alarms` : 'Alarm'} armed:{' '}
+            <strong>{guardStatus.autoTime}</strong>
           </span>
           <button
             type="button"

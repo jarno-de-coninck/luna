@@ -213,9 +213,10 @@ export default function App() {
       deadlineCapMs,
       selectedOption.cycles || 1
     );
+    setGuardStatus(readNativeGuardStatus());
     if (sleepMode === 'sleep') recordSession(selectedOption.wakeMs, selectedOption.label, selectedOption.mins);
     if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (res.times.length > 1) showToast(`${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    else if (res.times.length > 1) showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
     else showToast(t.toastOpeningClock(res.times[0]));
   };
 
@@ -232,9 +233,10 @@ export default function App() {
       finalWakeMs,
       activeBedtime.cycles
     );
+    setGuardStatus(readNativeGuardStatus());
     recordSession(finalWakeMs, activeBedtime.label, activeBedtime.mins);
     if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (res.times.length > 1) showToast(`${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    else if (res.times.length > 1) showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
     else showToast(t.toastOpeningClock(res.times[0]));
   };
 

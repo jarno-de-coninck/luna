@@ -147,8 +147,8 @@ class SleepGuardReceiver : BroadcastReceiver() {
                     action = ACTION_AUTO_ALARM_RING
                     putExtra("time", timeStr)
                     putExtra("cycles", cycles)
-                    putExtra("index", i + 2)
-                    putExtra("total", total + 1)
+                    putExtra("index", i + 1)
+                    putExtra("total", total)
                 }
                 val alarmPi = PendingIntent.getBroadcast(
                     ctx,
@@ -187,14 +187,14 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 ctx, 26, Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_CANCEL_AUTO_ALARM),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val title = if (count > 1) "$count backup alarms armed" else "1 backup alarm armed"
+            val title = if (count > 1) "$count alarms armed" else "Alarm armed"
             val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(title)
-                .setContentText("$rangeStr · Tap Cancel once you're awake")
+                .setContentText("$rangeStr · Dismissing any cancels the rest")
                 .setContentIntent(openPi)
                 .setSilent(true)
-                .addAction(0, "Cancel backups", cancelPi)
+                .addAction(0, "Cancel all", cancelPi)
                 .build()
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_AUTO_SET_ID, notif)

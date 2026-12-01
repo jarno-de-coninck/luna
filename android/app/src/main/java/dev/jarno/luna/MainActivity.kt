@@ -183,14 +183,15 @@ class MainActivity : AppCompatActivity() {
             val all = (0 until arr.length()).map { arr.getLong(it) }
             GuardPrefs.markAlarmSetTonight(this@MainActivity)
 
-            // Schedule backups #2..N natively via AlarmManager (OnePlus Clock opens UI on #1, blocking further intents)
+            // Multiple alarms: schedule ALL natively via AlarmManager.setAlarmClock so all fire cleanly
+            // without OnePlus Clock hijacking the foreground after alarm #1
             if (all.size > 1) {
-                SleepGuardReceiver.scheduleBackupTimestamps(this@MainActivity, all.drop(1), cycles)
-            } else {
-                SleepGuardReceiver.cancelAllAutoAlarms(this@MainActivity, clearFlags = false)
+                SleepGuardReceiver.scheduleBackupTimestamps(this@MainActivity, all, cycles)
+                return true
             }
 
-            // Send Alarm #1 directly to OnePlus Clock
+            // Single alarm: open OnePlus Clock directly
+            SleepGuardReceiver.cancelAllAutoAlarms(this@MainActivity, clearFlags = false)
             val first = java.util.Calendar.getInstance().apply { timeInMillis = all.first() }
             val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                 putExtra(AlarmClock.EXTRA_HOUR, first.get(java.util.Calendar.HOUR_OF_DAY))
