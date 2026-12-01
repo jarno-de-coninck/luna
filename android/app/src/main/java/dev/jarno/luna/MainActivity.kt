@@ -115,7 +115,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setImmersive(enabled: Boolean) {
+    private fun applyImmersiveMode(enabled: Boolean) {
         val ctrl = WindowInsetsControllerCompat(window, window.decorView)
         if (enabled) {
             ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -197,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setNightstandActive(active: Boolean, silenceNotifications: Boolean, showNotifications: Boolean) {
             runOnUiThread {
-                setImmersive(active)
+                applyImmersiveMode(active)
                 if (active) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     if (silenceNotifications) enableCallsOnlyDnd()
