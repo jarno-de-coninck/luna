@@ -25,10 +25,12 @@ interface Props {
   nativeApp: boolean;
   nightPerms: NightstandPerms | null;
   apkUpdate: ApkUpdateInfo | null;
+  updateState: { status: string; percent: number };
   onPatchPrefs: (patch: Partial<SleepPrefs>) => void;
   onTestAlarm: () => void;
   onClearHistory: () => void;
   onDownloadApk: () => void;
+  onCheckUpdates: () => void;
 }
 
 type SectionKey = 'alarms' | 'guard' | 'nightstand' | 'sleep' | 'history';
@@ -80,14 +82,16 @@ export function SettingsTab({
   nativeApp,
   nightPerms,
   apkUpdate,
+  updateState,
   onPatchPrefs,
   onTestAlarm,
   onClearHistory,
-  onDownloadApk
+  onDownloadApk,
+  onCheckUpdates
 }: Props) {
   const [openKey, setOpenKey] = useState<SectionKey | null>('alarms');
   const [nativeToneName, setNativeToneName] = useState(
-    () => window.LunaAndroid?.getAlarmToneTitle?.() || 'OnePlus Default'
+    () => window.LunaAndroid?.getAlarmToneTitle?.() || 'Device default'
   );
   const toggleSection = (key: SectionKey) => setOpenKey((cur) => (cur === key ? null : key));
 
@@ -409,20 +413,38 @@ export function SettingsTab({
         )}
       </Section>
 
-      {apkUpdate && (
-        <div className="flex items-center justify-between px-1 pt-1 text-[11px] text-[#84899e]">
-          <span>luna v{apkUpdate.current}</span>
-          {apkUpdate.hasUpdate ? (
-            <button
-              type="button"
-              onClick={onDownloadApk}
-              className="font-semibold text-[#dcc8f5]"
-            >
-              Update to v{apkUpdate.latest}
-            </button>
-          ) : (
-            <span>Up to date</span>
-          )}
+      {nativeApp && (
+        <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 px-3.5 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div>
+              <div className="font-medium text-[#f3f4f8]">Auto-update</div>
+              <div className="text-[11px] text-[#84899e]">Download new versions automatically</div>
+            </div>
+            <Toggle checked={prefs.autoUpdate} onChange={() => onPatchPrefs({ autoUpdate: !prefs.autoUpdate })} />
+          </div>
+          <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5 text-[11px] text-[#84899e]">
+            <span>luna v{apkUpdate?.current || window.LunaAndroid?.getAppVersion?.() || '2.1.0'}</span>
+            {apkUpdate?.hasUpdate ? (
+              <button
+                type="button"
+                disabled={updateState.status === 'downloading'}
+                onClick={onDownloadApk}
+                className="font-semibold text-[#dcc8f5]"
+              >
+                {updateState.status === 'downloading'
+                  ? `Downloading ${updateState.percent}%`
+                  : `Update to v${apkUpdate.latest}`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onCheckUpdates}
+                className="font-medium text-[#cfd4e6] active:text-white"
+              >
+                Check for updates
+              </button>
+            )}
+          </div>
         </div>
       )}
     </main>

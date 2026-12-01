@@ -168,6 +168,15 @@ class MainActivity : AppCompatActivity() {
         dndActivatedByLuna = false
     }
 
+    fun notifyUpdateProgress(percent: Int, status: String) {
+        val safeStatus = JSONObject.quote(status)
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript("window.__lunaUpdateProgress && window.__lunaUpdateProgress($percent, $safeStatus);", null)
+            }
+        }
+    }
+
     private fun isOnline(): Boolean {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val net = cm.activeNetwork ?: return false
@@ -296,6 +305,20 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
             }
+        }
+
+        @JavascriptInterface
+        fun canInstallUpdates(): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                packageManager.canRequestPackageInstalls()
+            } else {
+                true
+            }
+        }
+
+        @JavascriptInterface
+        fun installApkUpdate(url: String) {
+            AppUpdater.downloadAndInstall(this@MainActivity, url)
         }
 
         @JavascriptInterface

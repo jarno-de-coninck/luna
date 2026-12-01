@@ -11,13 +11,29 @@ android {
         applicationId = "dev.jarno.luna"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "2.0.0"
+        versionCode = 16
+        versionName = "2.1.0"
+    }
+
+    signingConfigs {
+        val ksPath = System.getenv("LUNA_KEYSTORE_PATH")
+        if (!ksPath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("LUNA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("LUNA_KEY_ALIAS")
+                keyPassword = System.getenv("LUNA_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            val relSign = signingConfigs.findByName("release")
+            if (relSign != null) {
+                signingConfig = relSign
+            }
         }
     }
 

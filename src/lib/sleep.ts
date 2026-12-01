@@ -32,6 +32,7 @@ export interface SleepPrefs {
   nightSilenceNotifs: boolean;
   nightShowNotifs: boolean;
   nightOledStyle: OledStyle;
+  autoUpdate: boolean;
 }
 
 export interface WakeOption {
@@ -95,7 +96,8 @@ export function getDefaultPrefs(): SleepPrefs {
     guardIdleMins: 60,
     nightSilenceNotifs: true,
     nightShowNotifs: true,
-    nightOledStyle: 'dim'
+    nightOledStyle: 'dim',
+    autoUpdate: true
   };
 }
 
@@ -234,6 +236,7 @@ declare global {
   interface Window {
     __lunaNotifs?: (json: string) => void;
     __lunaTonePicked?: (title: string) => void;
+    __lunaUpdateProgress?: (percent: number, status: string) => void;
     LunaAndroid?: {
       setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
       setMultiAlarms?: (timestampsJson: string, label: string, cycles: number) => boolean;
@@ -251,6 +254,8 @@ declare global {
       testReminderNotification?: () => void;
       getAppVersion?: () => string;
       openExternalUrl?: (url: string) => void;
+      canInstallUpdates?: () => boolean;
+      installApkUpdate?: (url: string) => void;
       pickAlarmTone?: () => void;
       getAlarmToneTitle?: () => string;
     };

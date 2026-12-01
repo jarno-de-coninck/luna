@@ -168,7 +168,7 @@ object GuardPrefs {
 
     fun getAlarmToneUri(ctx: Context): String? = sp(ctx).getString("alarmToneUri", null)
 
-    fun getAlarmToneTitle(ctx: Context): String = sp(ctx).getString("alarmToneTitle", null) ?: "OnePlus Default"
+    fun getAlarmToneTitle(ctx: Context): String = sp(ctx).getString("alarmToneTitle", null) ?: "Device default"
 
     fun formatHM(ms: Long): String {
         val cal = Calendar.getInstance().apply { timeInMillis = ms }

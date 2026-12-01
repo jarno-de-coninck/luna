@@ -66,12 +66,14 @@ export default function App() {
   const [nightPerms, setNightPerms] = useState<NightstandPerms | null>(() => readNightstandPerms());
   const [guardStatus, setGuardStatus] = useState<GuardStatus | null>(() => readNativeGuardStatus());
   const [apkUpdate, setApkUpdate] = useState<{ current: string; latest: string; hasUpdate: boolean } | null>(null);
+  const [updateState, setUpdateState] = useState<{ status: string; percent: number }>({ status: 'idle', percent: 0 });
   const [toast, setToast] = useState('');
 
   const t = TRANSLATIONS[resolveLang(prefs.lang)] || TRANSLATIONS.en;
   const nativeApp = isNativeAndroid();
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const autoTriggeredVerRef = useRef<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -93,10 +95,59 @@ export default function App() {
     localStorage.setItem('luna_history', JSON.stringify(history));
   }, [history]);
 
-  useEffect(() => {
+  const triggerApkInstall = () => {
+    if (window.LunaAndroid?.installApkUpdate) {
+      window.LunaAndroid.installApkUpdate(APK_DOWNLOAD_URL);
+    } else if (window.LunaAndroid?.openExternalUrl) {
+      window.LunaAndroid.openExternalUrl(APK_DOWNLOAD_URL);
+    } else {
+      window.open(APK_DOWNLOAD_URL, '_blank');
+    }
+  };
+
+  const runUpdateCheck = (manual = false) => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then((reg) => reg?.update().catch(() => {})).catch(() => {});
+    }
     checkApkUpdate().then((info) => {
-      if (info) setApkUpdate(info);
+      if (!info) {
+        if (manual) showToast('Up to date');
+        return;
+      }
+      setApkUpdate(info);
+      if (info.hasUpdate) {
+        if (
+          !manual &&
+          prefs.autoUpdate &&
+          autoTriggeredVerRef.current !== info.latest &&
+          window.LunaAndroid?.installApkUpdate &&
+          window.LunaAndroid?.canInstallUpdates?.()
+        ) {
+          autoTriggeredVerRef.current = info.latest;
+          window.LunaAndroid.installApkUpdate(APK_DOWNLOAD_URL);
+        }
+      } else if (manual) {
+        showToast(`Up to date (v${info.current})`);
+      }
     });
+  };
+
+  useEffect(() => {
+    window.__lunaUpdateProgress = (percent: number, status: string) => {
+      setUpdateState({ percent, status });
+      if (status === 'permission') {
+        showToast('Allow installs from luna, then tap Update');
+      } else if (status === 'error') {
+        showToast('Update download failed');
+      }
+    };
+    return () => {
+      delete window.__lunaUpdateProgress;
+    };
+  }, []);
+
+  useEffect(() => {
+    runUpdateCheck(false);
   }, []);
 
   const recordSession = (wakeMs: number, info: string, mins: number) => {
@@ -240,8 +291,7 @@ export default function App() {
   };
 
   const openApkDownload = () => {
-    if (window.LunaAndroid?.openExternalUrl) window.LunaAndroid.openExternalUrl(APK_DOWNLOAD_URL);
-    else window.open(APK_DOWNLOAD_URL, '_blank');
+    triggerApkInstall();
   };
 
   const nowText = fmtHM(new Date(nowMs));
@@ -304,16 +354,23 @@ export default function App() {
         {!settingsOpen && apkUpdate?.hasUpdate && (
           <button
             type="button"
+            disabled={updateState.status === 'downloading'}
             onClick={openApkDownload}
-            className="flex items-center justify-between gap-2 rounded-[14px] border border-[#dcc8f5]/45 bg-[#c8a2e8]/15 px-3.5 py-2 text-left text-xs text-white active:bg-[#c8a2e8]/25"
+            className="flex items-center justify-between gap-2 rounded-[14px] border border-[#dcc8f5]/45 bg-[#c8a2e8]/15 px-3.5 py-2 text-left text-xs text-white active:bg-[#c8a2e8]/25 disabled:opacity-90"
           >
             <span className="flex items-center gap-2">
               <Download className="h-3.5 w-3.5 text-[#e5d4f7]" />
               <span>
-                Update available <strong>v{apkUpdate.latest}</strong>
+                {updateState.status === 'downloading'
+                  ? `Downloading v${apkUpdate.latest}... ${updateState.percent}%`
+                  : updateState.status === 'installing'
+                    ? `Installing v${apkUpdate.latest}...`
+                    : `Update ready: v${apkUpdate.latest}`}
               </span>
             </span>
-            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold">Download</span>
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold">
+              {updateState.status === 'downloading' ? `${updateState.percent}%` : 'Update'}
+            </span>
           </button>
         )}
 
@@ -325,6 +382,7 @@ export default function App() {
             nativeApp={nativeApp}
             nightPerms={nightPerms}
             apkUpdate={apkUpdate}
+            updateState={updateState}
             onPatchPrefs={patchPrefs}
             onTestAlarm={() => {
               soundEngine.unlock();
@@ -334,6 +392,7 @@ export default function App() {
             }}
             onClearHistory={() => setHistory([])}
             onDownloadApk={openApkDownload}
+            onCheckUpdates={() => runUpdateCheck(true)}
           />
         ) : (
           <HeroHome
