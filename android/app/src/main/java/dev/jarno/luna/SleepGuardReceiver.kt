@@ -21,6 +21,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
         const val ACTION_CANCEL_AUTO_ALARM = "dev.jarno.luna.ACTION_CANCEL_AUTO_ALARM"
         const val ACTION_QUICK_SET_OPTIMAL = "dev.jarno.luna.ACTION_QUICK_SET_OPTIMAL"
         const val ACTION_SKIP_TONIGHT = "dev.jarno.luna.ACTION_SKIP_TONIGHT"
+        const val ACTION_TEST_5S = "dev.jarno.luna.ACTION_TEST_5S"
 
         const val CHANNEL_GUARD = "luna_guard_channel"
         const val CHANNEL_ALARM = "luna_alarm_channel"
@@ -290,6 +291,10 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 GuardPrefs.markAlarmSetTonight(context)
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(NOTIF_REMINDER_ID)
+            }
+
+            ACTION_TEST_5S -> {
+                scheduleBackupTimestamps(context, listOf(System.currentTimeMillis() + 5_000L), 5)
             }
 
             ACTION_QUICK_SET_OPTIMAL -> {

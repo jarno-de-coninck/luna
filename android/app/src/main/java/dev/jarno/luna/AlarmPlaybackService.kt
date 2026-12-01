@@ -97,14 +97,19 @@ class AlarmPlaybackService : Service() {
                     .addAction(0, "Dismiss", dismissPi)
                     .build()
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        SleepGuardReceiver.NOTIF_RINGING_ID,
-                        notif,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    startForeground(SleepGuardReceiver.NOTIF_RINGING_ID, notif)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            SleepGuardReceiver.NOTIF_RINGING_ID,
+                            notif,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        )
+                    } else {
+                        startForeground(SleepGuardReceiver.NOTIF_RINGING_ID, notif)
+                    }
+                } catch (_: Exception) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(SleepGuardReceiver.NOTIF_RINGING_ID, notif)
                 }
 
                 startAlarmAudio()
