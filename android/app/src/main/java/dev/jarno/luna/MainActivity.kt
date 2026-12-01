@@ -157,5 +157,19 @@ class MainActivity : AppCompatActivity() {
             val cfg = GuardPrefs.loadConfig(this@MainActivity)
             SleepGuardReceiver.postReminderNotification(this@MainActivity, cfg)
         }
+
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return runCatching {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+            }.getOrDefault("1.0.0")
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String) {
+            runOnUiThread {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            }
+        }
     }
 }

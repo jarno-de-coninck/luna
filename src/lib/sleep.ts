@@ -1,9 +1,9 @@
-import { detectLang, type Lang, type Strings } from './i18n';
+import { detectLang, type Lang, type LangSetting, type Strings } from './i18n';
 
 export type AlarmTone = 'chimes' | 'pulse' | 'radar';
 
 export interface SleepPrefs {
-  lang: Lang;
+  lang: LangSetting;
   latency: number;
   cycleLen: number;
   tone: AlarmTone;
@@ -45,11 +45,26 @@ export interface SleepSession {
   date: string;
   wake: string;
   info: string;
+  mins?: number;
+}
+
+export function resolveLang(setting: LangSetting): Lang {
+  return setting === 'auto' ? detectLang() : setting;
+}
+
+export function hapticTap(): void {
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate(10);
+    } catch {
+      // Ignore
+    }
+  }
 }
 
 export function getDefaultPrefs(): SleepPrefs {
   return {
-    lang: detectLang(),
+    lang: 'auto',
     latency: 15,
     cycleLen: 90,
     tone: 'chimes',
@@ -203,7 +218,36 @@ declare global {
       getGuardStatus?: () => string;
       cancelAutoAlarms?: () => void;
       testReminderNotification?: () => void;
+      getAppVersion?: () => string;
+      openExternalUrl?: (url: string) => void;
     };
+  }
+}
+
+export const APK_DOWNLOAD_URL = 'https://github.com/jarno-de-coninck/luna/releases/latest/download/luna.apk';
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/, '').split('.').map(Number);
+  const pb = b.replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export async function checkApkUpdate(): Promise<{ current: string; latest: string; hasUpdate: boolean } | null> {
+  if (!window.LunaAndroid?.getAppVersion) return null;
+  const current = window.LunaAndroid.getAppVersion() || '1.0.0';
+  try {
+    const res = await fetch('https://api.github.com/repos/jarno-de-coninck/luna/releases/latest');
+    if (!res.ok) return { current, latest: current, hasUpdate: false };
+    const data = await res.json();
+    const match = String(data.name || data.body || '').match(/(\d+\.\d+\.\d+)/);
+    const latest = match ? match[1] : current;
+    return { current, latest, hasUpdate: compareSemver(latest, current) > 0 };
+  } catch {
+    return { current, latest: current, hasUpdate: false };
   }
 }
 

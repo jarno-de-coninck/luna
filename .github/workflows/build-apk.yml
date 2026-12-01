@@ -42,8 +42,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts)
           if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "luna v$VER" --notes "Version $VER"
             gh release upload latest luna.apk --clobber
           else
-            gh release create latest luna.apk --title "luna" --notes "Android wrapper loading the live luna web app with native Clock alarm support."
+            gh release create latest luna.apk --title "luna v$VER" --notes "Version $VER"
           fi

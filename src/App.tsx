@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, Bell, Calendar, Check, Clock, Globe, Moon, Settings, Volume2 } from 'lucide-react';
+import { AlarmClock, Bell, Calendar, Check, Clock, Coffee, Download, Globe, Moon, Settings, Volume2 } from 'lucide-react';
 import {
+  APK_DOWNLOAD_URL,
   type AlarmTone,
   type GuardStatus,
   type SleepPrefs,
   type SleepSession,
+  checkApkUpdate,
   computeBedtimes,
   computeNapOptions,
   computeSleepOptions,
@@ -12,13 +14,15 @@ import {
   fmtDur,
   fmtHM,
   getDefaultPrefs,
+  hapticTap,
   isNativeAndroid,
   nextOccurrenceMs,
   readNativeGuardStatus,
+  resolveLang,
   setClockAlarms,
   syncNativeGuard
 } from './lib/sleep';
-import { LANG_NAMES, TRANSLATIONS, type Lang } from './lib/i18n';
+import { LANG_NAMES, TRANSLATIONS, type LangSetting } from './lib/i18n';
 import { soundEngine } from './lib/audio';
 import { NightstandView } from './components/NightstandView';
 import { RingingOverlay } from './components/RingingOverlay';
@@ -64,9 +68,10 @@ export default function App() {
   const [noiseOn, setNoiseOn] = useState(false);
   const [wakeLockStatus, setWakeLockStatus] = useState('');
   const [guardStatus, setGuardStatus] = useState<GuardStatus | null>(() => readNativeGuardStatus());
+  const [apkUpdate, setApkUpdate] = useState<{ current: string; latest: string; hasUpdate: boolean } | null>(null);
   const [toast, setToast] = useState('');
 
-  const t = TRANSLATIONS[prefs.lang] || TRANSLATIONS.en;
+  const t = TRANSLATIONS[resolveLang(prefs.lang)] || TRANSLATIONS.en;
   const nativeApp = isNativeAndroid();
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -85,6 +90,21 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('luna_history', JSON.stringify(history));
   }, [history]);
+
+  useEffect(() => {
+    checkApkUpdate().then((info) => {
+      if (info) setApkUpdate(info);
+    });
+  }, []);
+
+  const recordSession = (wakeMs: number, info: string, mins: number) => {
+    const date = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const entry: SleepSession = { date, wake: fmtHM(new Date(wakeMs)), info, mins };
+    setHistory((prev) => {
+      const filtered = prev.filter((item) => item.date !== date);
+      return [entry, ...filtered].slice(0, 14);
+    });
+  };
 
   const minuteBucket = Math.floor(nowMs / 60000) * 60000;
 
@@ -176,28 +196,39 @@ export default function App() {
 
   const handleSetClockForSleep = () => {
     if (!selectedOption) return;
+    hapticTap();
     const label = selectedOption.cycles ? `luna (${t.cycleCount(selectedOption.cycles)})` : `luna (${t.modeNap})`;
     const count = sleepMode === 'nap' ? 1 : prefs.alarmCount;
-    const res = setClockAlarms(selectedOption.wakeMs, label, count, prefs.alarmGap, (cur, tot, hm) => {
-      showToast(tot > 1 ? t.toastSetProgress(cur, tot, hm) : t.toastOpeningClock(hm));
-    });
-    if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (count > 1) showToast(t.toastSettingMulti(count, res.times[0]));
+    const res = setClockAlarms(selectedOption.wakeMs, label, count, prefs.alarmGap);
+    if (sleepMode === 'sleep') {
+      recordSession(selectedOption.wakeMs, selectedOption.label, selectedOption.mins);
+    }
+    if (!res.native) {
+      showToast(t.toastCopiedApk(res.times[0]));
+    } else if (count > 1) {
+      showToast(`${count} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    } else {
+      showToast(t.toastOpeningClock(res.times[0]));
+    }
   };
 
   const handleSetClockForPlan = () => {
+    hapticTap();
     const wakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
     const res = setClockAlarms(
       wakeMs,
       `luna (${t.cycleCount(activeBedtime.cycles)})`,
       prefs.alarmCount,
-      prefs.alarmGap,
-      (cur, tot, hm) => {
-        showToast(tot > 1 ? t.toastSetProgress(cur, tot, hm) : t.toastOpeningClock(hm));
-      }
+      prefs.alarmGap
     );
-    if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (prefs.alarmCount > 1) showToast(t.toastSettingMulti(prefs.alarmCount, res.times[0]));
+    recordSession(wakeMs, activeBedtime.label, activeBedtime.mins);
+    if (!res.native) {
+      showToast(t.toastCopiedApk(res.times[0]));
+    } else if (prefs.alarmCount > 1) {
+      showToast(`${prefs.alarmCount} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    } else {
+      showToast(t.toastOpeningClock(res.times[0]));
+    }
   };
 
   const cancelSleepMode = () => {
@@ -260,6 +291,19 @@ export default function App() {
   const remainingMins = armedTargetMs ? Math.ceil((armedTargetMs - nowMs) / 60000) : 0;
   const activeCount = sleepMode === 'nap' ? 1 : prefs.alarmCount;
   const selectedTimeStr = selectedOption ? fmtHM(new Date(selectedOption.wakeMs)) : '';
+  const caffeineCutoffText = fmtHM(new Date(recommendedBedtime.bedMs - 8 * 3600000));
+  const recentChart = history.slice(0, 7).reverse();
+  const avgSleepMins = recentChart.length
+    ? Math.round(recentChart.reduce((acc, s) => acc + (s.mins || 450), 0) / recentChart.length)
+    : 0;
+
+  const openApkDownload = () => {
+    if (window.LunaAndroid?.openExternalUrl) {
+      window.LunaAndroid.openExternalUrl(APK_DOWNLOAD_URL);
+    } else {
+      window.open(APK_DOWNLOAD_URL, '_blank');
+    }
+  };
 
   return (
     <div className="bg-luna flex min-h-dvh w-full justify-center">
@@ -279,8 +323,24 @@ export default function App() {
           </button>
         </header>
 
+        {apkUpdate?.hasUpdate && (
+          <button
+            type="button"
+            onClick={openApkDownload}
+            className="flex items-center justify-between gap-2 rounded-[14px] border border-[#dcc8f5]/45 bg-[#c8a2e8]/15 px-3.5 py-2 text-left text-xs text-white active:bg-[#c8a2e8]/25"
+          >
+            <span className="flex items-center gap-2">
+              <Download className="h-3.5 w-3.5 text-[#e5d4f7]" />
+              <span>
+                Update available <strong>v{apkUpdate.latest}</strong>
+              </span>
+            </span>
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold">Download</span>
+          </button>
+        )}
+
         {tab === 'sleep' && (
-          <main className="flex flex-col gap-3">
+          <main className="animate-tab flex flex-col gap-3">
             <div className="py-1.5 text-center">
               <div className="bg-gradient-to-b from-white to-[#cfd7f0] bg-clip-text text-[52px] font-semibold tracking-[-0.04em] tabular-nums leading-none text-transparent">
                 {nowText}
@@ -505,7 +565,7 @@ export default function App() {
         )}
 
         {tab === 'plan' && (
-          <main className="flex flex-col gap-3">
+          <main className="animate-tab flex flex-col gap-3">
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -557,6 +617,10 @@ export default function App() {
               <p className="mt-1 text-[11px] text-[#9ea3b8]">
                 {t.bedtimeHint(recommendedBedtime.time, planWake)}
               </p>
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[11px] text-[#dce6ff]">
+                <Coffee className="h-3 w-3 text-[#c8a2e8]" />
+                <span>{t.lastCaffeine(caffeineCutoffText)}</span>
+              </div>
             </div>
 
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
@@ -636,7 +700,7 @@ export default function App() {
         )}
 
         {tab === 'settings' && (
-          <main className="flex flex-col gap-3">
+          <main className="animate-tab flex flex-col gap-3">
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -645,10 +709,10 @@ export default function App() {
                 </div>
                 <select
                   value={prefs.lang}
-                  onChange={(e) => setPrefs((p) => ({ ...p, lang: e.target.value as Lang }))}
+                  onChange={(e) => setPrefs((p) => ({ ...p, lang: e.target.value as LangSetting }))}
                   className="rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-1.5 text-[13px] text-white outline-none"
                 >
-                  {(Object.keys(LANG_NAMES) as Lang[]).map((code) => (
+                  {(Object.keys(LANG_NAMES) as LangSetting[]).map((code) => (
                     <option key={code} value={code}>
                       {LANG_NAMES[code]}
                     </option>
@@ -929,9 +993,14 @@ export default function App() {
 
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-                  {t.history}
-                </span>
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
+                    {t.history}
+                  </span>
+                  {avgSleepMins > 0 && (
+                    <span className="ml-2 text-[11px] text-[#c8a2e8]">avg {fmtDur(avgSleepMins)}</span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setHistory([])}
@@ -943,18 +1012,53 @@ export default function App() {
               {history.length === 0 ? (
                 <div className="text-xs text-[#84899e]">{t.noHistory}</div>
               ) : (
-                <div className="divide-y divide-white/[0.06]">
-                  {history.map((h, i) => (
-                    <div key={i} className="flex justify-between py-2 text-xs text-[#84899e]">
-                      <span>
-                        {h.date} &middot; {h.info}
-                      </span>
-                      <strong className="text-[#f3f4f8]">{h.wake}</strong>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div className="mb-3 flex h-20 items-end gap-1.5 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 pt-3 pb-2">
+                    {recentChart.map((s, i) => {
+                      const pct = Math.min(100, Math.max(18, Math.round(((s.mins || 450) / 540) * 100)));
+                      return (
+                        <div key={i} className="flex flex-1 flex-col items-center gap-1">
+                          <div className="flex h-11 w-full items-end justify-center">
+                            <div
+                              className="w-full max-w-[22px] rounded-t-md bg-gradient-to-t from-[#947cd4]/60 to-[#dcc8f5]/85"
+                              style={{ height: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="text-[9px] text-[#84899e]">{s.date.split(' ')[1] || s.date}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {history.map((h, i) => (
+                      <div key={i} className="flex justify-between py-2 text-xs text-[#84899e]">
+                        <span>
+                          {h.date} &middot; {h.info}
+                        </span>
+                        <strong className="text-[#f3f4f8]">{h.wake}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
+
+            {apkUpdate && (
+              <div className="flex items-center justify-between rounded-[16px] border border-white/10 bg-[#14151e]/60 px-3.5 py-2.5 text-xs text-[#84899e]">
+                <span>luna APK v{apkUpdate.current}</span>
+                {apkUpdate.hasUpdate ? (
+                  <button
+                    type="button"
+                    onClick={openApkDownload}
+                    className="rounded-lg border border-[#dcc8f5]/50 bg-[#c8a2e8]/20 px-2.5 py-1 text-[11px] font-semibold text-white"
+                  >
+                    Update to v{apkUpdate.latest}
+                  </button>
+                ) : (
+                  <span className="text-emerald-300/80">Up to date</span>
+                )}
+              </div>
+            )}
           </main>
         )}
       </div>

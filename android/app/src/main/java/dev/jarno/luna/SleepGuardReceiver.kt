@@ -20,6 +20,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
         const val ACTION_AUTO_ALARM_RING = "dev.jarno.luna.ACTION_AUTO_ALARM_RING"
         const val ACTION_CANCEL_AUTO_ALARM = "dev.jarno.luna.ACTION_CANCEL_AUTO_ALARM"
         const val ACTION_QUICK_SET_OPTIMAL = "dev.jarno.luna.ACTION_QUICK_SET_OPTIMAL"
+        const val ACTION_SKIP_TONIGHT = "dev.jarno.luna.ACTION_SKIP_TONIGHT"
 
         const val CHANNEL_GUARD = "luna_guard_channel"
         const val CHANNEL_ALARM = "luna_alarm_channel"
@@ -167,13 +168,19 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 ctx, 12, Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_QUICK_SET_OPTIMAL),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val skipPi = PendingIntent.getBroadcast(
+                ctx, 13, Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_SKIP_TONIGHT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle("No alarm set yet")
                 .setContentText("Sleep now for ${opt.cycles} cycles (wake ${opt.formatted})")
                 .setContentIntent(openPi)
+                .setSilent(true)
                 .setAutoCancel(true)
                 .addAction(0, "Set ${opt.formatted}", quickSetPi)
+                .addAction(0, "Skip tonight", skipPi)
                 .build()
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_REMINDER_ID, notif)
@@ -211,6 +218,12 @@ class SleepGuardReceiver : BroadcastReceiver() {
 
             ACTION_CANCEL_AUTO_ALARM -> {
                 cancelAllAutoAlarms(context, clearFlags = true)
+            }
+
+            ACTION_SKIP_TONIGHT -> {
+                GuardPrefs.markAlarmSetTonight(context)
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NOTIF_REMINDER_ID)
             }
 
             ACTION_QUICK_SET_OPTIMAL -> {

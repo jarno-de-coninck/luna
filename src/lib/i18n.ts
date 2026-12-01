@@ -1,6 +1,8 @@
 export type Lang = 'en' | 'nl' | 'de' | 'fr' | 'es';
+export type LangSetting = 'auto' | Lang;
 
-export const LANG_NAMES: Record<Lang, string> = {
+export const LANG_NAMES: Record<LangSetting, string> = {
+  auto: 'Auto (Device)',
   en: 'English',
   nl: 'Nederlands',
   de: 'Deutsch',
@@ -53,6 +55,7 @@ export interface Strings {
   nextBestBedtime: string;
   forDurationCycles: (dur: string, c: number) => string;
   bedtimeHint: (bed: string, wake: string) => string;
+  lastCaffeine: (t: string) => string;
   allBedtimes: string;
   wakeLabel: (t: string) => string;
   setWakeAlarmSingle: (t: string) => string;
@@ -150,6 +153,7 @@ export const TRANSLATIONS: Record<Lang, Strings> = {
     nextBestBedtime: 'Next Best Bedtime',
     forDurationCycles: (d, c) => `${d} (${c} cycles)`,
     bedtimeHint: (b, w) => `Get in bed at ${b} to wake up refreshed at ${w}.`,
+    lastCaffeine: (t) => `Last caffeine ${t}`,
     allBedtimes: 'All Bedtimes',
     wakeLabel: (t) => `Wake ${t}`,
     setWakeAlarmSingle: (t) => `Set ${t} Alarm`,
@@ -239,6 +243,7 @@ export const TRANSLATIONS: Record<Lang, Strings> = {
     nextBestBedtime: 'Beste Volgende Bedtijd',
     forDurationCycles: (d, c) => `${d} (${c} cycli)`,
     bedtimeHint: (b, w) => `Ga om ${b} naar bed om fris wakker te worden om ${w}.`,
+    lastCaffeine: (t) => `Laatste cafeïne ${t}`,
     allBedtimes: 'Alle Bedtijden',
     wakeLabel: (t) => `Wakker ${t}`,
     setWakeAlarmSingle: (t) => `Zet ${t} Wekker`,
@@ -328,6 +333,7 @@ export const TRANSLATIONS: Record<Lang, Strings> = {
     nextBestBedtime: 'Nächste beste Bettzeit',
     forDurationCycles: (d, c) => `${d} (${c} Zyklen)`,
     bedtimeHint: (b, w) => `Geh um ${b} ins Bett, um um ${w} ausgeruht aufzuwachen.`,
+    lastCaffeine: (t) => `Letztes Koffein ${t}`,
     allBedtimes: 'Alle Bettzeiten',
     wakeLabel: (t) => `Wach ${t}`,
     setWakeAlarmSingle: (t) => `Wecker ${t}`,
@@ -417,6 +423,7 @@ export const TRANSLATIONS: Record<Lang, Strings> = {
     nextBestBedtime: 'Prochain bon moment',
     forDurationCycles: (d, c) => `${d} (${c} cycles)`,
     bedtimeHint: (b, w) => `Couchez-vous à ${b} pour vous réveiller en forme à ${w}.`,
+    lastCaffeine: (t) => `Dernière caféine ${t}`,
     allBedtimes: 'Heures de coucher',
     wakeLabel: (t) => `Réveil ${t}`,
     setWakeAlarmSingle: (t) => `Alarme ${t}`,
@@ -506,6 +513,7 @@ export const TRANSLATIONS: Record<Lang, Strings> = {
     nextBestBedtime: 'Siguiente mejor hora',
     forDurationCycles: (d, c) => `${d} (${c} ciclos)`,
     bedtimeHint: (b, w) => `Acuéstate a las ${b} para despertar descansado a las ${w}.`,
+    lastCaffeine: (t) => `Última cafeína ${t}`,
     allBedtimes: 'Horas para dormir',
     wakeLabel: (t) => `Despertar ${t}`,
     setWakeAlarmSingle: (t) => `Alarma ${t}`,
