@@ -272,11 +272,10 @@ export function SettingsTab({
                 key={id}
                 type="button"
                 onClick={() => onPatchPrefs({ nightOledStyle: id })}
-                className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
-                  prefs.nightOledStyle === id
-                    ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
-                    : 'border-white/10 bg-white/[0.04] text-[#84899e]'
-                }`}
+                className={`rounded-xl border py-1.5 text-xs font-semibold transition ${prefs.nightOledStyle === id
+                  ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
+                  : 'border-white/10 bg-white/[0.04] text-[#84899e]'
+                  }`}
               >
                 {label}
               </button>

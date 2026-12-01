@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Download, Moon, Settings } from 'lucide-react';
+import { ChevronLeft, Download, Moon, Settings } from 'lucide-react';
 import {
   APK_DOWNLOAD_URL,
   type GuardStatus,
@@ -11,7 +11,6 @@ import {
   computeBedtimes,
   computeNapOptions,
   computeSleepOptions,
-  downloadCalendarEvent,
   fmtHM,
   getDefaultPrefs,
   hapticTap,
@@ -25,13 +24,13 @@ import {
 } from './lib/sleep';
 import { TRANSLATIONS } from './lib/i18n';
 import { soundEngine } from './lib/audio';
-import { SleepTab, type SleepMode } from './components/SleepTab';
+import { SleepTab } from './components/SleepTab';
 import { BedtimeTab } from './components/BedtimeTab';
 import { SettingsTab } from './components/SettingsTab';
 import { NightstandView } from './components/NightstandView';
 import { RingingOverlay } from './components/RingingOverlay';
 
-type Tab = 'sleep' | 'plan' | 'settings';
+type MainMode = 'wake' | 'sleep' | 'nap';
 
 function loadPrefs(): SleepPrefs {
   const defaults = getDefaultPrefs();
@@ -51,8 +50,8 @@ function loadHistory(): SleepSession[] {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('sleep');
-  const [sleepMode, setSleepMode] = useState<SleepMode>('sleep');
+  const [mode, setMode] = useState<MainMode>('wake');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [prefs, setPrefs] = useState<SleepPrefs>(loadPrefs);
   const [history, setHistory] = useState<SleepSession[]>(loadHistory);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -111,10 +110,10 @@ export default function App() {
 
   const minuteBucket = Math.floor(nowMs / 60000) * 60000;
   const wakeOptions = useMemo(
-    () => (sleepMode === 'sleep' ? computeSleepOptions(minuteBucket, prefs, t) : computeNapOptions(minuteBucket, prefs, t)),
-    [sleepMode, minuteBucket, prefs, t]
+    () => (mode === 'nap' ? computeNapOptions(minuteBucket, prefs, t) : computeSleepOptions(minuteBucket, prefs, t)),
+    [mode, minuteBucket, prefs, t]
   );
-  const smartOption = sleepMode === 'sleep' ? wakeOptions.find((o) => o.smart) : undefined;
+  const smartOption = mode === 'sleep' ? wakeOptions.find((o) => o.smart) : undefined;
   const safeSelectedIdx = Math.min(selectedIdx, Math.max(0, wakeOptions.length - 1));
   const selectedOption = wakeOptions[safeSelectedIdx];
 
@@ -155,15 +154,20 @@ export default function App() {
   };
 
   useEffect(() => {
+    const refreshNative = () => {
+      setGuardStatus(readNativeGuardStatus());
+      setNightPerms(readNightstandPerms());
+      if (armedTargetMs && !isRinging) acquireWakeLock();
+    };
     const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        setGuardStatus(readNativeGuardStatus());
-        setNightPerms(readNightstandPerms());
-        if (armedTargetMs && !isRinging) acquireWakeLock();
-      }
+      if (document.visibilityState === 'visible') refreshNative();
     };
     document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', refreshNative);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', refreshNative);
+    };
   }, [armedTargetMs, isRinging]);
 
   useEffect(() => {
@@ -181,28 +185,28 @@ export default function App() {
     return () => clearInterval(id);
   }, [armedTargetMs, isRinging, armedInfo, prefs.tone, prefs.ramp, t.endOfCycle]);
 
-  const startSleepMode = () => {
-    if (!selectedOption) return;
+  const startNightstandFor = (wakeMs: number, info: string) => {
     hapticTap();
     soundEngine.unlock();
     window.LunaAndroid?.markAlarmSetTonight?.();
-    const hm = fmtHM(new Date(selectedOption.wakeMs));
-    setArmedTargetMs(selectedOption.wakeMs);
+    const hm = fmtHM(new Date(wakeMs));
+    setArmedTargetMs(wakeMs);
     setArmedLabel(hm);
-    setArmedInfo(selectedOption.label);
+    setArmedInfo(info);
     setNightNotifs([]);
     acquireWakeLock();
-    window.LunaAndroid?.setNightstandActive?.(true, prefs.nightSilenceNotifs, prefs.nightShowNotifs);
-    soundEngine.startKeepAlive(hm, selectedOption.label);
+    window.LunaAndroid?.setNightstandActive?.(true, prefs.nightSilenceNotifs, false);
+    soundEngine.startKeepAlive(hm, info);
   };
 
-  const handleSetClockForSleep = () => {
+  const handleArmForSleepNow = () => {
     if (!selectedOption) return;
     hapticTap();
+    const isNap = mode === 'nap';
     const label = selectedOption.cycles ? `luna (${t.cycleCount(selectedOption.cycles)})` : `luna (${t.modeNap})`;
-    const count = sleepMode === 'nap' ? 1 : prefs.alarmCount;
+    const count = isNap ? 1 : prefs.alarmCount;
     const deadlineCapMs =
-      sleepMode === 'sleep' && prefs.deadlineOn && selectedOption.smart
+      !isNap && prefs.deadlineOn && selectedOption.smart
         ? nextOccurrenceMs(Date.now(), prefs.deadline, 15)
         : undefined;
     const res = setClockAlarms(
@@ -214,13 +218,17 @@ export default function App() {
       selectedOption.cycles || 1
     );
     setGuardStatus(readNativeGuardStatus());
-    if (sleepMode === 'sleep') recordSession(selectedOption.wakeMs, selectedOption.label, selectedOption.mins);
-    if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (res.times.length > 1) showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
-    else showToast(t.toastOpeningClock(res.times[0]));
+    if (!isNap) recordSession(selectedOption.wakeMs, selectedOption.label, selectedOption.mins);
+    if (!res.native) {
+      startNightstandFor(selectedOption.wakeMs, selectedOption.label);
+    } else if (res.times.length > 1) {
+      showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    } else {
+      showToast(`Alarm set for ${res.times[0]}`);
+    }
   };
 
-  const handleSetClockForPlan = () => {
+  const handleArmForWakeAt = () => {
     hapticTap();
     const finalWakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
     const spanMins = Math.max(0, prefs.alarmCount - 1) * prefs.alarmGap;
@@ -235,9 +243,13 @@ export default function App() {
     );
     setGuardStatus(readNativeGuardStatus());
     recordSession(finalWakeMs, activeBedtime.label, activeBedtime.mins);
-    if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (res.times.length > 1) showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
-    else showToast(t.toastOpeningClock(res.times[0]));
+    if (!res.native) {
+      startNightstandFor(firstAlarmMs, activeBedtime.label);
+    } else if (res.times.length > 1) {
+      showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    } else {
+      showToast(`Alarm set for ${res.times[0]}`);
+    }
   };
 
   const openApkDownload = () => {
@@ -247,29 +259,62 @@ export default function App() {
 
   const nowText = fmtHM(new Date(nowMs));
   const fallAsleepText = fmtHM(
-    new Date(minuteBucket + (sleepMode === 'nap' ? Math.min(prefs.latency, 10) : prefs.latency) * 60000)
+    new Date(minuteBucket + (mode === 'nap' ? Math.min(prefs.latency, 10) : prefs.latency) * 60000)
   );
   const remainingMins = armedTargetMs ? Math.ceil((armedTargetMs - nowMs) / 60000) : 0;
 
   return (
     <div className="bg-luna flex min-h-dvh w-full justify-center">
-      <div className="flex min-h-dvh w-full max-w-[440px] flex-col gap-3 px-4 pt-[calc(12px+env(safe-area-inset-top))] pb-[calc(86px+env(safe-area-inset-bottom))]">
+      <div className="flex min-h-dvh w-full max-w-[440px] flex-col gap-3 px-4 pt-[calc(14px+env(safe-area-inset-top))] pb-[calc(24px+env(safe-area-inset-bottom))]">
         <header className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-[13px] font-bold tracking-[0.18em] lowercase">
-            <Moon className="h-4 w-4 text-[#c8a2e8]" />
-            <span>luna</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setTab('settings')}
-            className="rounded-full border border-white/10 bg-white/[0.045] px-2.5 py-1 text-[11px] text-[#84899e] active:bg-white/10"
-          >
-            {prefs.alarmCount > 1 ? `${t.alarmsShort(prefs.alarmCount)} · ` : ''}
-            {t.toSleepPill(prefs.latency)}
-          </button>
+          {settingsOpen ? (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setSettingsOpen(false);
+              }}
+              className="flex items-center gap-1.5 text-sm font-semibold text-white active:opacity-75"
+            >
+              <ChevronLeft className="h-4 w-4 text-[#c8a2e8]" />
+              <span>{t.navSettings}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 text-[13px] font-bold tracking-[0.18em] lowercase">
+              <Moon className="h-4 w-4 text-[#c8a2e8]" />
+              <span>luna</span>
+            </div>
+          )}
+
+          {!settingsOpen && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setSettingsOpen(true);
+                }}
+                className="rounded-full border border-white/10 bg-white/[0.045] px-2.5 py-1 text-[11px] text-[#84899e] active:bg-white/10"
+              >
+                {prefs.alarmCount > 1 ? `${prefs.alarmCount}x · ` : ''}
+                {t.toSleepPill(prefs.latency)}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setSettingsOpen(true);
+                }}
+                aria-label={t.navSettings}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-[#cfd4e6] active:bg-white/12"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </header>
 
-        {apkUpdate?.hasUpdate && (
+        {!settingsOpen && apkUpdate?.hasUpdate && (
           <button
             type="button"
             onClick={openApkDownload}
@@ -285,24 +330,108 @@ export default function App() {
           </button>
         )}
 
-        {tab === 'sleep' && (
+        {!settingsOpen && guardStatus?.autoSetActive && (
+          <div className="flex items-center justify-between gap-2 rounded-[14px] border border-emerald-300/30 bg-emerald-300/10 px-3.5 py-2 text-xs">
+            <span className="tabular-nums text-emerald-200">
+              {guardStatus.autoCount > 1 ? `${guardStatus.autoCount} alarms` : 'Alarm'} armed:{' '}
+              <strong>{guardStatus.autoTime}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                window.LunaAndroid?.cancelAutoAlarms?.();
+                setGuardStatus(readNativeGuardStatus());
+                showToast('Alarms cancelled');
+              }}
+              className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white"
+            >
+              {t.cancel}
+            </button>
+          </div>
+        )}
+
+        {!settingsOpen && (
+          <div className="grid grid-cols-3 gap-1 rounded-[14px] border border-white/10 bg-[#14151e]/75 p-1 backdrop-blur-xl">
+            {(
+              [
+                { id: 'wake', label: t.navBedtime },
+                { id: 'sleep', label: t.navSleep },
+                { id: 'nap', label: t.modeNap }
+              ] as { id: MainMode; label: string }[]
+            ).map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setMode(id);
+                  if (id === 'nap') setSelectedIdx(1);
+                  else if (id === 'sleep') setSelectedIdx(2);
+                }}
+                className={`rounded-[10px] py-2 text-xs font-semibold transition ${
+                  mode === id
+                    ? 'bg-gradient-to-b from-[#dcc8f5]/24 to-[#947cd4]/28 text-white shadow-sm'
+                    : 'text-[#84899e]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {settingsOpen ? (
+          <SettingsTab
+            t={t}
+            prefs={prefs}
+            history={history}
+            nativeApp={nativeApp}
+            nightPerms={nightPerms}
+            apkUpdate={apkUpdate}
+            onPatchPrefs={patchPrefs}
+            onTestAlarm={() => {
+              soundEngine.unlock();
+              setIsRinging(true);
+              setRingSubtitle(t.soundPreview);
+              soundEngine.startAlarm(prefs.tone, false);
+            }}
+            onClearHistory={() => setHistory([])}
+            onDownloadApk={openApkDownload}
+          />
+        ) : mode === 'wake' ? (
+          <BedtimeTab
+            t={t}
+            prefs={prefs}
+            planWake={planWake}
+            bedtimes={bedtimes}
+            recommended={recommendedBedtime}
+            activeBedtime={activeBedtime}
+            onPlanWakeChange={(val) => {
+              setPlanWake(val);
+              patchPrefs({ deadline: val });
+            }}
+            onSelectCycles={(c) => {
+              hapticTap();
+              setSelectedBedCycles(c);
+            }}
+            onArmAlarms={handleArmForWakeAt}
+            onStartNightstand={() => {
+              const wakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
+              startNightstandFor(wakeMs, activeBedtime.label);
+            }}
+          />
+        ) : (
           <SleepTab
             t={t}
             nowText={nowText}
             fallAsleepText={fallAsleepText}
-            sleepMode={sleepMode}
+            sleepMode={mode === 'nap' ? 'nap' : 'sleep'}
             prefs={prefs}
             wakeOptions={wakeOptions}
             selectedIdx={safeSelectedIdx}
             selectedOption={selectedOption}
             smartOption={smartOption}
-            guardStatus={guardStatus}
-            nativeApp={nativeApp}
-            onModeChange={(mode) => {
-              hapticTap();
-              setSleepMode(mode);
-              setSelectedIdx(mode === 'nap' ? 1 : 2);
-            }}
             onSelectIdx={(idx) => {
               hapticTap();
               setSelectedIdx(idx);
@@ -322,89 +451,13 @@ export default function App() {
                 setSelectedIdx(2);
               }
             }}
-            onSetClock={handleSetClockForSleep}
-            onStartNightstand={startSleepMode}
-            onExportCalendar={() => {
-              if (!selectedOption) return;
-              const hm = downloadCalendarEvent(selectedOption.wakeMs, `luna (${selectedOption.label})`, 'wake');
-              showToast(t.toastSavedCal(hm));
+            onArmAlarms={handleArmForSleepNow}
+            onStartNightstand={() => {
+              if (selectedOption) startNightstandFor(selectedOption.wakeMs, selectedOption.label);
             }}
-            onCancelAutoAlarm={() => {
-              window.LunaAndroid?.cancelAutoAlarms?.();
-              setGuardStatus(readNativeGuardStatus());
-              showToast('Auto-alarm cancelled');
-            }}
-          />
-        )}
-
-        {tab === 'plan' && (
-          <BedtimeTab
-            t={t}
-            prefs={prefs}
-            planWake={planWake}
-            bedtimes={bedtimes}
-            recommended={recommendedBedtime}
-            activeBedtime={activeBedtime}
-            onPlanWakeChange={setPlanWake}
-            onSelectCycles={(c) => {
-              hapticTap();
-              setSelectedBedCycles(c);
-            }}
-            onSetAlarm={handleSetClockForPlan}
-            onSetReminder={() => {
-              const hm = downloadCalendarEvent(
-                activeBedtime.bedMs,
-                `luna (${t.cycleCount(activeBedtime.cycles)} · ${planWake})`,
-                'bedtime'
-              );
-              showToast(t.toastSavedReminder(hm));
-            }}
-          />
-        )}
-
-        {tab === 'settings' && (
-          <SettingsTab
-            t={t}
-            prefs={prefs}
-            history={history}
-            nativeApp={nativeApp}
-            nightPerms={nightPerms}
-            apkUpdate={apkUpdate}
-            onPatchPrefs={patchPrefs}
-            onTestAlarm={() => {
-              soundEngine.unlock();
-              setIsRinging(true);
-              setRingSubtitle(t.soundPreview);
-              soundEngine.startAlarm(prefs.tone, false);
-            }}
-            onClearHistory={() => setHistory([])}
-            onDownloadApk={openApkDownload}
           />
         )}
       </div>
-
-      <nav className="fixed bottom-[calc(10px+env(safe-area-inset-bottom))] left-1/2 z-20 grid w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 grid-cols-3 gap-1 rounded-[18px] border border-white/12 bg-[#0f1018]/90 p-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.6)] backdrop-blur-xl">
-        {[
-          { id: 'sleep' as const, label: t.navSleep, Icon: Moon },
-          { id: 'plan' as const, label: t.navBedtime, Icon: Clock },
-          { id: 'settings' as const, label: t.navSettings, Icon: Settings }
-        ].map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => {
-              hapticTap();
-              setTab(id);
-            }}
-            className={`flex flex-col items-center gap-1 rounded-[13px] py-2 text-[11px] font-semibold transition ${
-              tab === id ? 'bg-white/10 text-white' : 'text-[#84899e]'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
-      </nav>
 
       {armedTargetMs !== null && !isRinging && (
         <NightstandView
@@ -414,7 +467,7 @@ export default function App() {
           remainingMins={remainingMins}
           initialStyle={prefs.nightOledStyle}
           dndActive={prefs.nightSilenceNotifs && (!nightPerms || nightPerms.dnd)}
-          showNotifs={prefs.nightShowNotifs}
+          showNotifs={false}
           notifs={nightNotifs}
           noiseOn={noiseOn}
           onStyleChange={(style) => patchPrefs({ nightOledStyle: style })}
@@ -453,7 +506,7 @@ export default function App() {
             setArmedLabel(hm);
             setArmedInfo(t.snooze9m);
             acquireWakeLock();
-            window.LunaAndroid?.setNightstandActive?.(true, prefs.nightSilenceNotifs, prefs.nightShowNotifs);
+            window.LunaAndroid?.setNightstandActive?.(true, prefs.nightSilenceNotifs, false);
             soundEngine.startKeepAlive(hm, t.snooze9m);
             showToast(t.toastSnoozed);
           }}

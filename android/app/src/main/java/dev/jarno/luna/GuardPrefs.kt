@@ -95,12 +95,24 @@ object GuardPrefs {
             .apply()
     }
 
+    fun clearActiveAlarmDisplay(ctx: Context) {
+        sp(ctx).edit()
+            .remove("autoAlarmTime")
+            .remove("autoAlarmCycles")
+            .remove("autoAlarmNight")
+            .putInt("autoAlarmCount", 0)
+            .putLong("autoAlarmEndMs", 0L)
+            .apply()
+    }
+
     fun clearAlarmSetTonight(ctx: Context) {
         sp(ctx).edit()
             .remove("lastArmedNight")
             .remove("autoAlarmTime")
             .remove("autoAlarmCycles")
+            .remove("autoAlarmNight")
             .putInt("autoAlarmCount", 0)
+            .putLong("autoAlarmEndMs", 0L)
             .apply()
     }
 
@@ -122,24 +134,28 @@ object GuardPrefs {
         return sp(ctx).getString("lastRemindedNight", null) == currentNightKey()
     }
 
-    fun saveAutoAlarmInfo(ctx: Context, timeText: String, cycles: Int, count: Int) {
+    fun saveAutoAlarmInfo(ctx: Context, timeText: String, cycles: Int, count: Int, endMs: Long) {
         sp(ctx).edit()
             .putString("autoAlarmTime", timeText)
             .putInt("autoAlarmCycles", cycles)
             .putInt("autoAlarmCount", count)
+            .putLong("autoAlarmEndMs", endMs)
             .putString("autoAlarmNight", currentNightKey())
             .apply()
     }
 
     fun getAutoAlarmSummaryJson(ctx: Context): String {
         val p = sp(ctx)
-        val activeTonight = p.getString("autoAlarmNight", null) == currentNightKey() && p.getInt("autoAlarmCount", 0) > 0
+        val count = p.getInt("autoAlarmCount", 0)
+        val endMs = p.getLong("autoAlarmEndMs", 0L)
+        val stillFuture = endMs > System.currentTimeMillis() - 60_000L
+        val activeTonight = count > 0 && stillFuture
         val obj = JSONObject()
         obj.put("armedTonight", isAlarmSetTonight(ctx))
         obj.put("autoSetActive", activeTonight)
         obj.put("autoTime", if (activeTonight) p.getString("autoAlarmTime", "") else "")
         obj.put("autoCycles", if (activeTonight) p.getInt("autoAlarmCycles", 0) else 0)
-        obj.put("autoCount", if (activeTonight) p.getInt("autoAlarmCount", 0) else 0)
+        obj.put("autoCount", if (activeTonight) count else 0)
         return obj.toString()
     }
 

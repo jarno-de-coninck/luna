@@ -195,35 +195,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setMultiAlarms(timestampsJson: String, label: String, cycles: Int): Boolean {
+        fun setMultiAlarms(timestampsJson: String, @Suppress("UNUSED_PARAMETER") label: String, cycles: Int): Boolean {
             val arr = runCatching { org.json.JSONArray(timestampsJson) }.getOrNull() ?: return false
             if (arr.length() == 0) return false
             val all = (0 until arr.length()).map { arr.getLong(it) }
-            GuardPrefs.markAlarmSetTonight(this@MainActivity)
-
-            // Multiple alarms: schedule ALL natively via AlarmManager.setAlarmClock so all fire cleanly
-            // without OnePlus Clock hijacking the foreground after alarm #1
-            if (all.size > 1) {
-                SleepGuardReceiver.scheduleBackupTimestamps(this@MainActivity, all, cycles)
-                return true
-            }
-
-            // Single alarm: open OnePlus Clock directly
-            SleepGuardReceiver.cancelAllAutoAlarms(this@MainActivity, clearFlags = false)
-            val first = java.util.Calendar.getInstance().apply { timeInMillis = all.first() }
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, first.get(java.util.Calendar.HOUR_OF_DAY))
-                putExtra(AlarmClock.EXTRA_MINUTES, first.get(java.util.Calendar.MINUTE))
-                putExtra(AlarmClock.EXTRA_MESSAGE, label)
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            return try {
-                runOnUiThread { startActivity(intent) }
-                true
-            } catch (_: Exception) {
-                false
-            }
+            SleepGuardReceiver.scheduleBackupTimestamps(this@MainActivity, all, cycles)
+            return true
         }
 
         @JavascriptInterface

@@ -1,6 +1,6 @@
-import { AlarmClock, Bell, Check, Coffee } from 'lucide-react';
+import { AlarmClock, Check, Coffee, Moon } from 'lucide-react';
 import type { Strings } from '../lib/i18n';
-import { fmtDur, fmtHM, type BedtimeOption, type SleepPrefs } from '../lib/sleep';
+import { buildAlarmTimestamps, fmtDur, fmtHM, nextOccurrenceMs, type BedtimeOption, type SleepPrefs } from '../lib/sleep';
 
 const QUICK_WAKE_TIMES = ['06:30', '07:00', '07:30', '08:00', '09:00'];
 
@@ -13,8 +13,8 @@ interface Props {
   activeBedtime: BedtimeOption;
   onPlanWakeChange: (val: string) => void;
   onSelectCycles: (cycles: number) => void;
-  onSetAlarm: () => void;
-  onSetReminder: () => void;
+  onArmAlarms: () => void;
+  onStartNightstand: () => void;
 }
 
 export function BedtimeTab({
@@ -26,10 +26,22 @@ export function BedtimeTab({
   activeBedtime,
   onPlanWakeChange,
   onSelectCycles,
-  onSetAlarm,
-  onSetReminder
+  onArmAlarms,
+  onStartNightstand
 }: Props) {
   const caffeineCutoff = fmtHM(new Date(recommended.bedMs - 8 * 3600000));
+  const finalWakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
+  const spanMins = Math.max(0, prefs.alarmCount - 1) * prefs.alarmGap;
+  const previewTimes = buildAlarmTimestamps(
+    finalWakeMs - spanMins * 60000,
+    prefs.alarmCount,
+    prefs.alarmGap,
+    finalWakeMs
+  ).map((ms) => fmtHM(new Date(ms)));
+  const rangeStr =
+    previewTimes.length > 1
+      ? `${previewTimes[0]} - ${previewTimes[previewTimes.length - 1]}`
+      : previewTimes[0] || planWake;
 
   return (
     <main className="animate-tab flex flex-col gap-3">
@@ -134,24 +146,24 @@ export function BedtimeTab({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex gap-2">
         <button
           type="button"
-          onClick={onSetAlarm}
-          className="flex items-center justify-center gap-1.5 rounded-[14px] border border-white/25 bg-gradient-to-b from-[#dcc8f5]/26 to-[#947cd4]/32 py-3 text-xs font-semibold text-white active:scale-[0.98]"
+          onClick={onArmAlarms}
+          className="flex flex-1 items-center justify-center gap-2 rounded-[15px] border border-white/25 bg-gradient-to-b from-[#dcc8f5]/28 to-[#947cd4]/34 py-3.5 text-[14px] font-semibold text-white shadow-[0_10px_28px_rgba(148,124,212,0.24)] active:scale-[0.98]"
         >
-          <AlarmClock className="h-3.5 w-3.5" />
-          {prefs.alarmCount > 1
-            ? t.setWakeAlarmMulti(prefs.alarmCount, planWake)
-            : t.setWakeAlarmSingle(planWake)}
+          <AlarmClock className="h-4 w-4 shrink-0" />
+          <span className="tabular-nums">
+            {prefs.alarmCount > 1 ? t.setAlarmMulti(prefs.alarmCount, rangeStr) : t.setAlarmSingle(rangeStr)}
+          </span>
         </button>
         <button
           type="button"
-          onClick={onSetReminder}
-          className="flex items-center justify-center gap-1.5 rounded-[14px] border border-white/10 bg-white/[0.055] py-3 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
+          onClick={onStartNightstand}
+          aria-label={t.nightstandMode}
+          className="flex w-[52px] shrink-0 items-center justify-center rounded-[15px] border border-white/10 bg-white/[0.06] text-[#e5d4f7] active:bg-white/14"
         >
-          <Bell className="h-3.5 w-3.5" />
-          {t.remindAt(activeBedtime.time)}
+          <Moon className="h-4 w-4" />
         </button>
       </div>
     </main>

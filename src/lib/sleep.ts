@@ -367,47 +367,11 @@ export function setClockAlarms(
 ): { times: string[]; native: boolean } {
   const timestamps = buildAlarmTimestamps(baseWakeMs, count, gapMins, maxWakeMs);
   const times = timestamps.map((ms) => fmtHM(new Date(ms)));
-  navigator.clipboard?.writeText(times.join(', ')).catch(() => {});
 
   if (window.LunaAndroid?.setMultiAlarms) {
     const ok = window.LunaAndroid.setMultiAlarms(JSON.stringify(timestamps), baseLabel, cycles);
     if (ok) return { times, native: true };
   }
 
-  if (!window.LunaAndroid?.setAlarm) {
-    return { times, native: false };
-  }
-
-  const d = new Date(timestamps[0]);
-  window.LunaAndroid.setAlarm(d.getHours(), d.getMinutes(), baseLabel, false);
-  return { times, native: true };
-}
-
-export function downloadCalendarEvent(startMs: number, title: string, filenamePrefix = 'luna'): string {
-  const d = new Date(startMs);
-  const end = new Date(startMs + 15 * 60000);
-  const fmtIcs = (dt: Date) => dt.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-  const ics = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//luna//EN',
-    'BEGIN:VEVENT',
-    `DTSTART:${fmtIcs(d)}`,
-    `DTEND:${fmtIcs(end)}`,
-    `SUMMARY:${title}`,
-    'BEGIN:VALARM',
-    'TRIGGER:PT0M',
-    'ACTION:DISPLAY',
-    `DESCRIPTION:${title}`,
-    'END:VALARM',
-    'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
-
-  const hm = fmtHM(d);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
-  a.download = `${filenamePrefix}-${hm.replace(':', '')}.ics`;
-  a.click();
-  return hm;
+  return { times, native: false };
 }

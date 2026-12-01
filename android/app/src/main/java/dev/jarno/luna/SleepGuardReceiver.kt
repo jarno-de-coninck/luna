@@ -130,8 +130,10 @@ class SleepGuardReceiver : BroadcastReceiver() {
             }
 
             val firstStr = GuardPrefs.formatHM(baseWakeMs)
+            val lastMs = baseWakeMs + (total - 1) * cfg.alarmGap * 60_000L
+            val rangeStr = if (total > 1) "$firstStr - ${GuardPrefs.formatHM(lastMs)}" else firstStr
             GuardPrefs.markAlarmSetTonight(ctx)
-            GuardPrefs.saveAutoAlarmInfo(ctx, firstStr, cycles, total)
+            GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, total, lastMs)
             postAutoSetNotification(ctx, firstStr, cycles, total)
         }
 
@@ -171,10 +173,11 @@ class SleepGuardReceiver : BroadcastReceiver() {
             }
 
             val firstStr = GuardPrefs.formatHM(timestamps.first())
-            val lastStr = GuardPrefs.formatHM(timestamps.last())
+            val lastMs = timestamps.last()
+            val lastStr = GuardPrefs.formatHM(lastMs)
             val rangeStr = if (total > 1) "$firstStr - $lastStr" else firstStr
             GuardPrefs.markAlarmSetTonight(ctx)
-            GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, total)
+            GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, total, lastMs)
             postBackupScheduledNotification(ctx, rangeStr, total)
         }
 
@@ -219,6 +222,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             nm.cancel(NOTIF_AUTO_SET_ID)
             nm.cancel(NOTIF_RINGING_ID)
             nm.cancel(7004)
+            GuardPrefs.clearActiveAlarmDisplay(ctx)
             if (clearFlags) {
                 GuardPrefs.clearAlarmSetTonight(ctx)
                 scheduleNextGuardCheck(ctx)
