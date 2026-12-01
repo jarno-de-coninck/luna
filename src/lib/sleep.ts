@@ -102,21 +102,33 @@ export function computeBedtimes(wakeTime: string, prefs: SleepPrefs) {
   });
 }
 
-export function triggerAndroidClockIntent(option: WakeOption): string {
+declare global {
+  interface Window {
+    LunaAndroid?: {
+      setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
+      setKeepScreenOn: (on: boolean) => void;
+    };
+  }
+}
+
+export function isNativeAndroid(): boolean {
+  return typeof window !== 'undefined' && typeof window.LunaAndroid?.setAlarm === 'function';
+}
+
+export function triggerAndroidClockIntent(option: WakeOption): { hm: string; native: boolean } {
   const d = new Date(option.wakeMs);
   const h = d.getHours();
   const m = d.getMinutes();
   const hm = fmtHM(d);
-  const msg = encodeURIComponent(option.cycles ? `${option.cycles} sleep cycles` : 'Power nap');
+  const label = option.cycles ? `luna (${option.cycles} cycles)` : 'luna nap';
   navigator.clipboard?.writeText(hm).catch(() => {});
-  const intentUrl =
-    `intent:#Intent;action=android.intent.action.SET_ALARM;` +
-    `i.android.intent.extra.alarm.HOUR=${h};` +
-    `i.android.intent.extra.alarm.MINUTES=${m};` +
-    `S.android.intent.extra.alarm.MESSAGE=${msg};` +
-    `B.android.intent.extra.alarm.SKIP_UI=false;end`;
-  window.location.href = intentUrl;
-  return hm;
+
+  if (window.LunaAndroid?.setAlarm) {
+    const ok = window.LunaAndroid.setAlarm(h, m, label, false);
+    if (ok) return { hm, native: true };
+  }
+
+  return { hm, native: false };
 }
 
 export function downloadCalendarAlarm(option: WakeOption): string {

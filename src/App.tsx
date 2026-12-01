@@ -77,6 +77,7 @@ export default function App() {
   const bedtimes = useMemo(() => computeBedtimes(planWake, prefs), [planWake, prefs]);
 
   const acquireWakeLock = async () => {
+    window.LunaAndroid?.setKeepScreenOn?.(true);
     if ('wakeLock' in navigator) {
       try {
         const sentinel = await navigator.wakeLock.request('screen');
@@ -90,10 +91,11 @@ export default function App() {
         // Fall through
       }
     }
-    setWakeLockStatus('Background audio');
+    setWakeLockStatus(window.LunaAndroid ? 'Screen awake' : 'Background audio');
   };
 
   const releaseWakeLock = () => {
+    window.LunaAndroid?.setKeepScreenOn?.(false);
     if (wakeLockRef.current) {
       wakeLockRef.current.release().catch(() => {});
       wakeLockRef.current = null;
@@ -314,8 +316,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   if (!selectedOption) return;
-                  const hm = triggerAndroidClockIntent(selectedOption);
-                  showToast(`Copied ${hm} · Opening Clock`);
+                  const res = triggerAndroidClockIntent(selectedOption);
+                  showToast(res.native ? `Setting ${res.hm} in Clock` : `Copied ${res.hm} · Use APK for Clock`);
                 }}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
               >
