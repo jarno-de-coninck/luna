@@ -233,6 +233,7 @@ export interface GuardStatus {
 declare global {
   interface Window {
     __lunaNotifs?: (json: string) => void;
+    __lunaTonePicked?: (title: string) => void;
     LunaAndroid?: {
       setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
       setMultiAlarms?: (timestampsJson: string, label: string, cycles: number) => boolean;
@@ -250,6 +251,8 @@ declare global {
       testReminderNotification?: () => void;
       getAppVersion?: () => string;
       openExternalUrl?: (url: string) => void;
+      pickAlarmTone?: () => void;
+      getAlarmToneTitle?: () => string;
     };
   }
 }

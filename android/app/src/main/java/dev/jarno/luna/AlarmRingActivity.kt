@@ -127,18 +127,38 @@ class AlarmRingActivity : AppCompatActivity() {
     }
 
     private fun startAlarmSound() {
-        try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
-                audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
-                play()
+        val candidates = mutableListOf<android.net.Uri>()
+        GuardPrefs.getAlarmToneUri(this)?.takeIf { it.isNotEmpty() }?.let {
+            candidates.add(android.net.Uri.parse(it))
+        }
+        runCatching {
+            android.provider.Settings.System.getString(contentResolver, "oplus_customize_default_alarm")
+        }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+            candidates.add(android.net.Uri.parse(it))
+        }
+        RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)?.let {
+            candidates.add(it)
+        }
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { candidates.add(it) }
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.let { candidates.add(it) }
+
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        for (uri in candidates) {
+            try {
+                val r = RingtoneManager.getRingtone(this, uri) ?: continue
+                r.audioAttributes = attrs
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) r.isLooping = true
+                r.play()
+                ringtone = r
+                break
+            } catch (_: Exception) {
+                // Try next fallback URI
             }
-        } catch (_: Exception) {}
+        }
 
         try {
             vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

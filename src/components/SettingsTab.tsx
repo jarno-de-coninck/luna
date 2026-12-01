@@ -86,7 +86,15 @@ export function SettingsTab({
   onDownloadApk
 }: Props) {
   const [openKey, setOpenKey] = useState<SectionKey | null>('alarms');
+  const [nativeToneName, setNativeToneName] = useState(
+    () => window.LunaAndroid?.getAlarmToneTitle?.() || 'OnePlus Default'
+  );
   const toggleSection = (key: SectionKey) => setOpenKey((cur) => (cur === key ? null : key));
+
+  const openTonePicker = () => {
+    window.__lunaTonePicked = (title: string) => setNativeToneName(title);
+    window.LunaAndroid?.pickAlarmTone?.();
+  };
 
   const recentChart = history.slice(0, 7).reverse();
   const avgSleepMins = recentChart.length
@@ -144,6 +152,17 @@ export function SettingsTab({
                 {prefs.alarmCount > 6 ? `, +${prefs.alarmCount - 6}` : ''}
               </div>
             </>
+          )}
+
+          {nativeApp && (
+            <button
+              type="button"
+              onClick={openTonePicker}
+              className="flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs text-[#f3f4f8] active:opacity-80"
+            >
+              <span className="text-[#84899e]">Alarm ringtone</span>
+              <span className="font-semibold text-[#dcc8f5]">{nativeToneName}</span>
+            </button>
           )}
         </div>
       </Section>

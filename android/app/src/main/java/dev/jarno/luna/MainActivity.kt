@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val SITE_URL = "https://jarno-de-coninck.github.io/luna/"
         private const val REQ_NOTIF_PERM = 101
+        private const val REQ_RINGTONE_PICKER = 102
     }
 
     private lateinit var webView: WebView
@@ -90,6 +91,23 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         restoreDndIfNeeded()
         super.onDestroy()
+    }
+
+    @Deprecated("Handled for RingtonePicker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_RINGTONE_PICKER && resultCode == RESULT_OK && data != null) {
+            @Suppress("DEPRECATION")
+            val uri = data.getParcelableExtra<android.net.Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            if (uri != null) {
+                val title = runCatching {
+                    android.media.RingtoneManager.getRingtone(this, uri)?.getTitle(this)
+                }.getOrNull() ?: "Custom alarm"
+                GuardPrefs.saveAlarmTone(this, uri.toString(), title)
+                val q = JSONObject.quote(title)
+                webView.evaluateJavascript("window.__lunaTonePicked && window.__lunaTonePicked($q);", null)
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -302,5 +320,29 @@ class MainActivity : AppCompatActivity() {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
             }
         }
+
+        @JavascriptInterface
+        fun pickAlarmTone() {
+            runOnUiThread {
+                val existing = GuardPrefs.getAlarmToneUri(this@MainActivity)?.let { android.net.Uri.parse(it) }
+                    ?: android.media.RingtoneManager.getActualDefaultRingtoneUri(
+                        this@MainActivity, android.media.RingtoneManager.TYPE_ALARM
+                    )
+                val intent = Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM)
+                    putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Select alarm sound")
+                    putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    if (existing != null) {
+                        putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
+                    }
+                }
+                @Suppress("DEPRECATION")
+                runCatching { startActivityForResult(intent, REQ_RINGTONE_PICKER) }
+            }
+        }
+
+        @JavascriptInterface
+        fun getAlarmToneTitle(): String = GuardPrefs.getAlarmToneTitle(this@MainActivity)
     }
 }
