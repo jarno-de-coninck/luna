@@ -134,9 +134,75 @@ class SleepGuardReceiver : BroadcastReceiver() {
             postAutoSetNotification(ctx, firstStr, cycles, total)
         }
 
+        fun scheduleBackupTimestamps(ctx: Context, timestamps: List<Long>, cycles: Int) {
+            cancelAllAutoAlarms(ctx, clearFlags = false)
+            if (timestamps.isEmpty()) return
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val total = timestamps.size.coerceAtMost(10)
+
+            for (i in 0 until total) {
+                val triggerMs = timestamps[i]
+                val timeStr = GuardPrefs.formatHM(triggerMs)
+                val ringIntent = Intent(ctx, SleepGuardReceiver::class.java).apply {
+                    action = ACTION_AUTO_ALARM_RING
+                    putExtra("time", timeStr)
+                    putExtra("cycles", cycles)
+                    putExtra("index", i + 2)
+                    putExtra("total", total + 1)
+                }
+                val alarmPi = PendingIntent.getBroadcast(
+                    ctx,
+                    REQ_ALARM_BASE + i,
+                    ringIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val showPi = PendingIntent.getActivity(
+                    ctx,
+                    REQ_ALARM_BASE + i,
+                    Intent(ctx, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                try {
+                    am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerMs, showPi), alarmPi)
+                } catch (_: SecurityException) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, alarmPi)
+                }
+            }
+
+            val firstStr = GuardPrefs.formatHM(timestamps.first())
+            val lastStr = GuardPrefs.formatHM(timestamps.last())
+            val rangeStr = if (total > 1) "$firstStr - $lastStr" else firstStr
+            GuardPrefs.markAlarmSetTonight(ctx)
+            GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, total)
+            postBackupScheduledNotification(ctx, rangeStr, total)
+        }
+
+        private fun postBackupScheduledNotification(ctx: Context, rangeStr: String, count: Int) {
+            ensureChannels(ctx)
+            val openPi = PendingIntent.getActivity(
+                ctx, 25, Intent(ctx, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val cancelPi = PendingIntent.getBroadcast(
+                ctx, 26, Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_CANCEL_AUTO_ALARM),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val title = if (count > 1) "$count backup alarms armed" else "1 backup alarm armed"
+            val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(title)
+                .setContentText("$rangeStr · Tap Cancel once you're awake")
+                .setContentIntent(openPi)
+                .setSilent(true)
+                .addAction(0, "Cancel backups", cancelPi)
+                .build()
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_AUTO_SET_ID, notif)
+        }
+
         fun cancelAllAutoAlarms(ctx: Context, clearFlags: Boolean = true) {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            for (i in 0 until 8) {
+            for (i in 0 until 12) {
                 val pi = PendingIntent.getBroadcast(
                     ctx,
                     REQ_ALARM_BASE + i,

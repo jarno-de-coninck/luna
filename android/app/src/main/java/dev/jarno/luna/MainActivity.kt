@@ -177,6 +177,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setMultiAlarms(timestampsJson: String, label: String, cycles: Int): Boolean {
+            val arr = runCatching { org.json.JSONArray(timestampsJson) }.getOrNull() ?: return false
+            if (arr.length() == 0) return false
+            val all = (0 until arr.length()).map { arr.getLong(it) }
+            GuardPrefs.markAlarmSetTonight(this@MainActivity)
+
+            // Schedule backups #2..N natively via AlarmManager (OnePlus Clock opens UI on #1, blocking further intents)
+            if (all.size > 1) {
+                SleepGuardReceiver.scheduleBackupTimestamps(this@MainActivity, all.drop(1), cycles)
+            } else {
+                SleepGuardReceiver.cancelAllAutoAlarms(this@MainActivity, clearFlags = false)
+            }
+
+            // Send Alarm #1 directly to OnePlus Clock
+            val first = java.util.Calendar.getInstance().apply { timeInMillis = all.first() }
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, first.get(java.util.Calendar.HOUR_OF_DAY))
+                putExtra(AlarmClock.EXTRA_MINUTES, first.get(java.util.Calendar.MINUTE))
+                putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                runOnUiThread { startActivity(intent) }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun setKeepScreenOn(on: Boolean) {
             runOnUiThread {
                 if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

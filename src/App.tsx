@@ -205,7 +205,14 @@ export default function App() {
       sleepMode === 'sleep' && prefs.deadlineOn && selectedOption.smart
         ? nextOccurrenceMs(Date.now(), prefs.deadline, 15)
         : undefined;
-    const res = setClockAlarms(selectedOption.wakeMs, label, count, prefs.alarmGap, deadlineCapMs);
+    const res = setClockAlarms(
+      selectedOption.wakeMs,
+      label,
+      count,
+      prefs.alarmGap,
+      deadlineCapMs,
+      selectedOption.cycles || 1
+    );
     if (sleepMode === 'sleep') recordSession(selectedOption.wakeMs, selectedOption.label, selectedOption.mins);
     if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
     else if (res.times.length > 1) showToast(`${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
@@ -222,7 +229,8 @@ export default function App() {
       `luna (${t.cycleCount(activeBedtime.cycles)})`,
       prefs.alarmCount,
       prefs.alarmGap,
-      finalWakeMs
+      finalWakeMs,
+      activeBedtime.cycles
     );
     recordSession(finalWakeMs, activeBedtime.label, activeBedtime.mins);
     if (!res.native) showToast(t.toastCopiedApk(res.times[0]));

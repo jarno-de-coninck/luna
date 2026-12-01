@@ -235,6 +235,7 @@ declare global {
     __lunaNotifs?: (json: string) => void;
     LunaAndroid?: {
       setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
+      setMultiAlarms?: (timestampsJson: string, label: string, cycles: number) => boolean;
       setKeepScreenOn: (on: boolean) => void;
       setNightstandActive?: (active: boolean, silenceNotifications: boolean, showNotifications: boolean) => void;
       setScreenBrightness?: (level: Float32Array[number] | number) => void;
@@ -358,27 +359,24 @@ export function setClockAlarms(
   baseLabel: string,
   count = 1,
   gapMins = 3,
-  maxWakeMs?: number
+  maxWakeMs?: number,
+  cycles = 5
 ): { times: string[]; native: boolean } {
   const timestamps = buildAlarmTimestamps(baseWakeMs, count, gapMins, maxWakeMs);
-  const total = timestamps.length;
   const times = timestamps.map((ms) => fmtHM(new Date(ms)));
   navigator.clipboard?.writeText(times.join(', ')).catch(() => {});
+
+  if (window.LunaAndroid?.setMultiAlarms) {
+    const ok = window.LunaAndroid.setMultiAlarms(JSON.stringify(timestamps), baseLabel, cycles);
+    if (ok) return { times, native: true };
+  }
 
   if (!window.LunaAndroid?.setAlarm) {
     return { times, native: false };
   }
 
-  timestamps.forEach((targetMs, i) => {
-    const d = new Date(targetMs);
-    const label = total > 1 ? `${baseLabel} (${i + 1}/${total})` : baseLabel;
-    const skipUi = i < total - 1;
-
-    window.setTimeout(() => {
-      window.LunaAndroid?.setAlarm(d.getHours(), d.getMinutes(), label, skipUi);
-    }, i * 450);
-  });
-
+  const d = new Date(timestamps[0]);
+  window.LunaAndroid.setAlarm(d.getHours(), d.getMinutes(), baseLabel, false);
   return { times, native: true };
 }
 
