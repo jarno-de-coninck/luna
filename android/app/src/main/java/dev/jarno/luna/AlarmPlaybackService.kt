@@ -84,7 +84,7 @@ class AlarmPlaybackService : Service() {
 
                 val subtitle = if (total > 1) "Alarm $idx/$total · $cycles cycles" else "$cycles sleep cycles"
                 val notif = NotificationCompat.Builder(this, SleepGuardReceiver.CHANNEL_ALARM)
-                    .setSmallIcon(R.drawable.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_moon)
                     .setContentTitle("Wake up · $timeStr")
                     .setContentText(subtitle)
                     .setPriority(NotificationCompat.PRIORITY_MAX)

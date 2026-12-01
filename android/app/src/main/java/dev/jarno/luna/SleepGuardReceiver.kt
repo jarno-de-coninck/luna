@@ -190,7 +190,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             )
             val title = if (count > 1) "$count alarms armed" else "Alarm armed"
             val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_moon)
                 .setContentTitle(title)
                 .setContentText("$rangeStr · Dismissing any cancels the rest")
                 .setContentIntent(openPi)
@@ -240,7 +240,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_moon)
                 .setContentTitle("No alarm set yet")
                 .setContentText("Sleep now for ${opt.cycles} cycles (wake ${opt.formatted})")
                 .setContentIntent(openPi)
@@ -265,7 +265,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             )
             val countNote = if (total > 1) "$total alarms from $firstTime" else "Alarm set for $firstTime"
             val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_moon)
                 .setContentTitle("luna auto-alarm active")
                 .setContentText("$countNote ($cycles cycles)")
                 .setContentIntent(openPi)

@@ -64,7 +64,7 @@
         <service
             android:name=".LunaTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@drawable/ic_moon"
             android:label="luna"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
