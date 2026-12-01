@@ -23,7 +23,6 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -81,13 +80,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(webView)
         webView.loadUrl(SITE_URL)
 
-        LunaNotifListener.onUpdate = { json ->
-            runOnUiThread {
-                val escaped = JSONObject.quote(json)
-                webView.evaluateJavascript("window.__lunaNotifs && window.__lunaNotifs($escaped);", null)
-            }
-        }
-
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) webView.goBack() else finish()
@@ -96,8 +88,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        LunaNotifListener.onUpdate = null
-        LunaNotifListener.captureEnabled = false
         restoreDndIfNeeded()
         super.onDestroy()
     }
@@ -195,21 +185,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setNightstandActive(active: Boolean, silenceNotifications: Boolean, showNotifications: Boolean) {
+        fun setNightstandActive(active: Boolean, silenceNotifications: Boolean, @Suppress("UNUSED_PARAMETER") showNotifications: Boolean) {
             runOnUiThread {
                 applyImmersiveMode(active)
                 if (active) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     if (silenceNotifications) enableCallsOnlyDnd()
-                    LunaNotifListener.clear()
-                    LunaNotifListener.captureEnabled = showNotifications
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     window.attributes = window.attributes.apply {
                         screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                     }
-                    LunaNotifListener.captureEnabled = false
-                    LunaNotifListener.clear()
                     restoreDndIfNeeded()
                 }
             }
@@ -231,12 +217,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getNightstandPermissions(): String {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val dnd = nm.isNotificationPolicyAccessGranted
-            val notifAccess = NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity)
-                .contains(packageName)
             return JSONObject()
-                .put("dnd", dnd)
-                .put("notifAccess", notifAccess)
+                .put("dnd", nm.isNotificationPolicyAccessGranted)
+                .put("notifAccess", false)
                 .toString()
         }
 
@@ -246,16 +229,6 @@ class MainActivity : AppCompatActivity() {
                 runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
             }
         }
-
-        @JavascriptInterface
-        fun openNotifAccessSettings() {
-            runOnUiThread {
-                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            }
-        }
-
-        @JavascriptInterface
-        fun getNightstandNotifications(): String = LunaNotifListener.toJson()
 
         @JavascriptInterface
         fun syncGuardConfig(json: String) {

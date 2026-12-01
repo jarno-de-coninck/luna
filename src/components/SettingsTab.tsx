@@ -240,26 +240,6 @@ export function SettingsTab({
             />
           </div>
 
-          <div className="flex items-center justify-between text-[13px]">
-            <div className="pr-2">
-              <div>Show notifications on OLED</div>
-              <div className="text-[11px] text-[#84899e]">Dim pills beneath clock</div>
-              {nativeApp && prefs.nightShowNotifs && nightPerms && !nightPerms.notifAccess && (
-                <button
-                  type="button"
-                  onClick={() => window.LunaAndroid?.openNotifAccessSettings?.()}
-                  className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
-                >
-                  Allow notification access
-                </button>
-              )}
-            </div>
-            <Toggle
-              checked={prefs.nightShowNotifs}
-              onChange={() => onPatchPrefs({ nightShowNotifs: !prefs.nightShowNotifs })}
-            />
-          </div>
-
           <div className="grid grid-cols-4 gap-1.5 border-t border-white/[0.06] pt-3">
             {(
               [
