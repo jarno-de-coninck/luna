@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    background-color: #07070b;
+    color: #f3f4f8;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input[type="time"] {
+    color-scheme: dark;
+  }
+}
+
+.bg-luna {
+  background:
+    radial-gradient(circle at 18% 0%, rgba(200, 162, 232, 0.11), transparent 44%),
+    radial-gradient(circle at 86% 14%, rgba(184, 200, 236, 0.08), transparent 40%),
+    #07070b;
+}
+
+@keyframes pulseAlarm {
+  from {
+    filter: brightness(0.88);
+  }
+  to {
+    filter: brightness(1.16);
+  }
+}
+
+.animate-alarm {
+  animation: pulseAlarm 2.4s ease-in-out infinite alternate;
+}
