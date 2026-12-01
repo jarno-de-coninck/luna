@@ -366,31 +366,18 @@ class SleepGuardReceiver : BroadcastReceiver() {
     }
 
     private fun launchFullScreenAlarm(ctx: Context, timeStr: String, cycles: Int, idx: Int, total: Int) {
-        ensureChannels(ctx)
-        val actIntent = Intent(ctx, AlarmRingActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val svcIntent = Intent(ctx, AlarmPlaybackService::class.java).apply {
+            action = AlarmPlaybackService.ACTION_START
             putExtra("time", timeStr)
             putExtra("cycles", cycles)
             putExtra("index", idx)
             putExtra("total", total)
         }
-        val fullScreenPi = PendingIntent.getActivity(
-            ctx, 88, actIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val subtitle = if (total > 1) "Alarm $idx/$total · $cycles cycles" else "$cycles sleep cycles complete"
-        val notif = NotificationCompat.Builder(ctx, CHANNEL_ALARM)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("Wake up · $timeStr")
-            .setContentText(subtitle)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setFullScreenIntent(fullScreenPi, true)
-            .setAutoCancel(true)
-            .build()
-
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_RINGING_ID, notif)
-        runCatching { ctx.startActivity(actIntent) }
+        try {
+            ctx.startForegroundService(svcIntent)
+        } catch (_: Exception) {
+            // Fallback if foreground service blocked
+            runCatching { ctx.startService(svcIntent) }
+        }
     }
 }
