@@ -2,6 +2,7 @@ package dev.jarno.luna
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -10,8 +11,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -29,10 +33,13 @@ import java.util.Locale
 
 class AlarmRingActivity : AppCompatActivity() {
     private var pulseAnim: ObjectAnimator? = null
+    private val holdHandler = Handler(Looper.getMainLooper())
+    private var holdRunnable: Runnable? = null
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -59,23 +66,31 @@ class AlarmRingActivity : AppCompatActivity() {
         val cycles = intent.getIntExtra("cycles", 5)
         val idx = intent.getIntExtra("index", 1)
         val total = intent.getIntExtra("total", 1)
+        val remaining = (total - idx).coerceAtLeast(0)
+        val isLast = total > 1 && idx >= total
         val dateStr = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
 
-        // Ambient radial dark-lavender backdrop
         val container = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                colors = intArrayOf(
-                    Color.parseColor("#2d1f48"),
-                    Color.parseColor("#11101d"),
-                    Color.parseColor("#07070b")
-                )
+                colors = if (isLast) {
+                    intArrayOf(
+                        Color.parseColor("#471d32"),
+                        Color.parseColor("#180f1c"),
+                        Color.parseColor("#07070b")
+                    )
+                } else {
+                    intArrayOf(
+                        Color.parseColor("#2d1f48"),
+                        Color.parseColor("#11101d"),
+                        Color.parseColor("#07070b")
+                    )
+                }
                 setGradientCenter(0.5f, 0.32f)
                 gradientRadius = dp(420).toFloat()
             }
         }
 
-        // Subtle breathing halo behind the clock
         val halo = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(dp(290), dp(290), Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = dp(110)
@@ -83,12 +98,15 @@ class AlarmRingActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                colors = intArrayOf(Color.parseColor("#44c8a2e8"), Color.TRANSPARENT)
+                colors = intArrayOf(
+                    Color.parseColor(if (isLast) "#55f43f5e" else "#44c8a2e8"),
+                    Color.TRANSPARENT
+                )
                 gradientRadius = dp(145).toFloat()
             }
         }
-        pulseAnim = ObjectAnimator.ofFloat(halo, View.ALPHA, 0.35f, 1.0f).apply {
-            duration = 2200
+        pulseAnim = ObjectAnimator.ofFloat(halo, View.ALPHA, 0.3f, 1.0f).apply {
+            duration = if (isLast) 900 else 2200
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
             start()
@@ -104,13 +122,12 @@ class AlarmRingActivity : AppCompatActivity() {
             )
         }
 
-        // Top frosted circular logo emblem
         val logoBadge = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#18ffffff"))
-                setStroke(dp(1), Color.parseColor("#30ffffff"))
+                setStroke(dp(1), Color.parseColor(if (isLast) "#55fda4af" else "#30ffffff"))
             }
             addView(
                 ImageView(this@AlarmRingActivity).apply {
@@ -120,7 +137,6 @@ class AlarmRingActivity : AppCompatActivity() {
             )
         }
 
-        // Giant ultra-clean clock
         val clockTv = TextView(this).apply {
             text = timeStr
             textSize = 88f
@@ -139,15 +155,19 @@ class AlarmRingActivity : AppCompatActivity() {
         }
 
         val cycleSub = TextView(this).apply {
-            text = if (total > 1) "$cycles cycles  ·  $idx / $total" else "$cycles sleep cycles"
+            text = when {
+                isLast -> "Final alarm  ·  $idx / $total"
+                total > 1 -> "$cycles cycles  ·  $idx / $total"
+                else -> "$cycles sleep cycles"
+            }
             textSize = 12f
             letterSpacing = 0.04f
-            setTextColor(Color.parseColor("#d8bdf2"))
+            setTextColor(Color.parseColor(if (isLast) "#fda4af" else "#d8bdf2"))
             setPadding(dp(14), dp(5), dp(14), dp(5))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#14c8a2e8"))
+                setColor(Color.parseColor(if (isLast) "#22f43f5e" else "#14c8a2e8"))
                 cornerRadius = dp(99).toFloat()
-                setStroke(dp(1), Color.parseColor("#26c8a2e8"))
+                setStroke(dp(1), Color.parseColor(if (isLast) "#44fda4af" else "#26c8a2e8"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -178,16 +198,59 @@ class AlarmRingActivity : AppCompatActivity() {
         }
 
         val dismissBtn = makeGlassButton(
-            label = "Dismiss",
-            topColor = "#75c8a2e8",
-            bottomColor = "#667e63c4",
-            strokeColor = "#66ffffff"
+            label = if (isLast) "Hold 2s to dismiss" else "Dismiss",
+            topColor = if (isLast) "#88e11d48" else "#75c8a2e8",
+            bottomColor = if (isLast) "#779f1239" else "#667e63c4",
+            strokeColor = if (isLast) "#77fda4af" else "#66ffffff"
         ) {
-            startService(
-                Intent(this, AlarmPlaybackService::class.java)
-                    .setAction(AlarmPlaybackService.ACTION_STOP)
-            )
-            finish()
+            if (!isLast) {
+                val action = if (remaining > 0) AlarmPlaybackService.ACTION_STOP_CURRENT else AlarmPlaybackService.ACTION_STOP
+                startService(
+                    Intent(this, AlarmPlaybackService::class.java)
+                        .setAction(action)
+                        .putExtra("remaining", remaining)
+                )
+                finish()
+            }
+        }
+
+        if (isLast) {
+            dismissBtn.setOnTouchListener { v, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val btn = v as Button
+                        val startMs = System.currentTimeMillis()
+                        val holdTotalMs = 2000L
+                        val tick = object : Runnable {
+                            override fun run() {
+                                val elapsed = System.currentTimeMillis() - startMs
+                                val left = ((holdTotalMs - elapsed) / 1000.0).coerceAtLeast(0.0)
+                                if (elapsed >= holdTotalMs) {
+                                    startService(
+                                        Intent(this@AlarmRingActivity, AlarmPlaybackService::class.java)
+                                            .setAction(AlarmPlaybackService.ACTION_STOP)
+                                    )
+                                    finish()
+                                } else {
+                                    btn.text = String.format(Locale.US, "Keep holding... %.1fs", left)
+                                    holdHandler.postDelayed(this, 80)
+                                }
+                            }
+                        }
+                        holdRunnable = tick
+                        holdHandler.post(tick)
+                        true
+                    }
+
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        holdRunnable?.let { holdHandler.removeCallbacks(it) }
+                        (v as Button).text = "Hold 2s to dismiss"
+                        true
+                    }
+
+                    else -> false
+                }
+            }
         }
 
         content.addView(logoBadge)
@@ -236,6 +299,7 @@ class AlarmRingActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         pulseAnim?.cancel()
+        holdRunnable?.let { holdHandler.removeCallbacks(it) }
         super.onDestroy()
     }
 }

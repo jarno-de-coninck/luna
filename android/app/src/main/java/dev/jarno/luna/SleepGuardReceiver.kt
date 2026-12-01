@@ -218,6 +218,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIF_AUTO_SET_ID)
             nm.cancel(NOTIF_RINGING_ID)
+            nm.cancel(7004)
             if (clearFlags) {
                 GuardPrefs.clearAlarmSetTonight(ctx)
                 scheduleNextGuardCheck(ctx)
