@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlarmClock, Bell, Calendar, Check, Clock, Globe, Moon, Settings, Volume2 } from 'lucide-react';
 import {
   type AlarmTone,
+  type GuardStatus,
   type SleepPrefs,
   type SleepSession,
   computeBedtimes,
@@ -13,7 +14,9 @@ import {
   getDefaultPrefs,
   isNativeAndroid,
   nextOccurrenceMs,
-  setClockAlarms
+  readNativeGuardStatus,
+  setClockAlarms,
+  syncNativeGuard
 } from './lib/sleep';
 import { LANG_NAMES, TRANSLATIONS, type Lang } from './lib/i18n';
 import { soundEngine } from './lib/audio';
@@ -60,6 +63,7 @@ export default function App() {
   const [ringSubtitle, setRingSubtitle] = useState('');
   const [noiseOn, setNoiseOn] = useState(false);
   const [wakeLockStatus, setWakeLockStatus] = useState('');
+  const [guardStatus, setGuardStatus] = useState<GuardStatus | null>(() => readNativeGuardStatus());
   const [toast, setToast] = useState('');
 
   const t = TRANSLATIONS[prefs.lang] || TRANSLATIONS.en;
@@ -75,6 +79,7 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem('luna_prefs', JSON.stringify(prefs));
+    syncNativeGuard(prefs);
   }, [prefs]);
 
   useEffect(() => {
@@ -127,7 +132,10 @@ export default function App() {
 
   useEffect(() => {
     const onVis = () => {
-      if (document.visibilityState === 'visible' && armedTargetMs && !isRinging) acquireWakeLock();
+      if (document.visibilityState === 'visible') {
+        setGuardStatus(readNativeGuardStatus());
+        if (armedTargetMs && !isRinging) acquireWakeLock();
+      }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
@@ -155,6 +163,7 @@ export default function App() {
   const startSleepMode = () => {
     if (!selectedOption) return;
     soundEngine.unlock();
+    window.LunaAndroid?.markAlarmSetTonight?.();
     const hm = fmtHM(new Date(selectedOption.wakeMs));
     const cyc = selectedOption.cycles ? t.cycleCount(selectedOption.cycles) : t.modeNap;
     setArmedTargetMs(selectedOption.wakeMs);
@@ -280,6 +289,25 @@ export default function App() {
                 {t.asleepAround(fallAsleepText)}
               </p>
             </div>
+
+            {guardStatus?.autoSetActive && (
+              <div className="flex items-center justify-between gap-2 rounded-[14px] border border-emerald-300/30 bg-emerald-300/10 px-3.5 py-2 text-xs">
+                <span className="text-emerald-200">
+                  Auto-alarm active: <strong>{guardStatus.autoTime}</strong> ({guardStatus.autoCycles} cycles)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.LunaAndroid?.cancelAutoAlarms?.();
+                    setGuardStatus(readNativeGuardStatus());
+                    showToast('Auto-alarm cancelled');
+                  }}
+                  className="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white"
+                >
+                  {t.cancel}
+                </button>
+              </div>
+            )}
 
             {sleepMode === 'sleep' && (
               <div className="rounded-[16px] border border-white/10 bg-[#14151e]/75 px-3.5 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.3)] backdrop-blur-xl">
@@ -627,6 +655,130 @@ export default function App() {
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
+                  Auto-Guard &amp; Notifications
+                </span>
+                <span className="text-[11px] font-medium text-[#c8a2e8]">
+                  {prefs.guardEnabled ? `After ${prefs.guardStartHour}:00` : 'Off'}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between border-b border-white/[0.06] pb-3 text-[13px]">
+                <div>
+                  <div>Auto-set if forgotten</div>
+                  <div className="text-[11px] text-[#84899e]">
+                    On charger + screen off after {prefs.guardStartHour}:00
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.guardEnabled}
+                  onClick={() => setPrefs((p) => ({ ...p, guardEnabled: !p.guardEnabled }))}
+                  className={`relative h-6 w-[42px] shrink-0 rounded-full border transition ${
+                    prefs.guardEnabled ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/55' : 'border-white/10 bg-white/12'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform ${
+                      prefs.guardEnabled ? 'translate-x-[18px]' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between border-b border-white/[0.06] py-3 text-[13px]">
+                <div>
+                  <div>Bedtime reminder notification</div>
+                  <div className="text-[11px] text-[#84899e]">Ping at {prefs.guardStartHour}:00 if no alarm set</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.reminderEnabled}
+                  onClick={() => setPrefs((p) => ({ ...p, reminderEnabled: !p.reminderEnabled }))}
+                  className={`relative h-6 w-[42px] shrink-0 rounded-full border transition ${
+                    prefs.reminderEnabled ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/55' : 'border-white/10 bg-white/12'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform ${
+                      prefs.reminderEnabled ? 'translate-x-[18px]' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {prefs.guardEnabled && (
+                <>
+                  <div className="mt-3 flex flex-col gap-2">
+                    <span className="text-xs text-[#84899e]">Start checking after</span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[20, 21, 22, 23].map((hr) => (
+                        <button
+                          key={hr}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, guardStartHour: hr }))}
+                          className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
+                            prefs.guardStartHour === hr
+                              ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
+                              : 'border-white/10 bg-white/[0.04] text-[#84899e]'
+                          }`}
+                        >
+                          {hr}:00
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-col gap-2">
+                    <span className="text-xs text-[#84899e]">Screen-off wait before auto-alarm</span>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[
+                        { m: 30, l: '30m' },
+                        { m: 60, l: '1h' },
+                        { m: 120, l: '2h' },
+                        { m: 180, l: '3h' },
+                        { m: 240, l: '4h' }
+                      ].map(({ m, l }) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, guardIdleMins: m }))}
+                          className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
+                            prefs.guardIdleMins === m
+                              ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
+                              : 'border-white/10 bg-white/[0.04] text-[#84899e]'
+                          }`}
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-[#84899e]">
+                      Cycles still count from when your screen first turned off on the charger.
+                    </p>
+                  </div>
+                </>
+              )}
+
+              {nativeApp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.LunaAndroid?.testReminderNotification?.();
+                    showToast('Sent test notification');
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  Test Notification
+                </button>
+              )}
             </div>
 
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">

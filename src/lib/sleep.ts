@@ -12,6 +12,10 @@ export interface SleepPrefs {
   deadline: string;
   alarmCount: number;
   alarmGap: number;
+  guardEnabled: boolean;
+  reminderEnabled: boolean;
+  guardStartHour: number;
+  guardIdleMins: number;
 }
 
 export interface WakeOption {
@@ -53,7 +57,11 @@ export function getDefaultPrefs(): SleepPrefs {
     deadlineOn: false,
     deadline: '07:30',
     alarmCount: 1,
-    alarmGap: 3
+    alarmGap: 3,
+    guardEnabled: true,
+    reminderEnabled: true,
+    guardStartHour: 23,
+    guardIdleMins: 60
   };
 }
 
@@ -177,12 +185,52 @@ export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPre
   });
 }
 
+export interface GuardStatus {
+  armedTonight: boolean;
+  autoSetActive: boolean;
+  autoTime: string;
+  autoCycles: number;
+  autoCount: number;
+}
+
 declare global {
   interface Window {
     LunaAndroid?: {
       setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
       setKeepScreenOn: (on: boolean) => void;
+      syncGuardConfig?: (json: string) => void;
+      markAlarmSetTonight?: () => void;
+      getGuardStatus?: () => string;
+      cancelAutoAlarms?: () => void;
+      testReminderNotification?: () => void;
     };
+  }
+}
+
+export function syncNativeGuard(prefs: SleepPrefs): void {
+  if (!window.LunaAndroid?.syncGuardConfig) return;
+  window.LunaAndroid.syncGuardConfig(
+    JSON.stringify({
+      guardEnabled: prefs.guardEnabled,
+      reminderEnabled: prefs.reminderEnabled,
+      startHour: prefs.guardStartHour,
+      idleMins: prefs.guardIdleMins,
+      latency: prefs.latency,
+      cycleLen: prefs.cycleLen,
+      deadlineOn: prefs.deadlineOn,
+      deadline: prefs.deadline,
+      alarmCount: prefs.alarmCount,
+      alarmGap: prefs.alarmGap
+    })
+  );
+}
+
+export function readNativeGuardStatus(): GuardStatus | null {
+  if (!window.LunaAndroid?.getGuardStatus) return null;
+  try {
+    return JSON.parse(window.LunaAndroid.getGuardStatus()) as GuardStatus;
+  } catch {
+    return null;
   }
 }
 
