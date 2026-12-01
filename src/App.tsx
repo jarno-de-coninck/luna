@@ -12,7 +12,7 @@ import {
   fmtHM,
   isNativeAndroid,
   nextOccurrenceMs,
-  setClockAlarm
+  setClockAlarms
 } from './lib/sleep';
 import { soundEngine } from './lib/audio';
 import { NightstandView } from './components/NightstandView';
@@ -158,14 +158,38 @@ export default function App() {
   const handleSetClockForSleep = () => {
     if (!selectedOption) return;
     const label = selectedOption.cycles ? `luna (${selectedOption.cycles} cycles)` : 'luna nap';
-    const res = setClockAlarm(selectedOption.wakeMs, label);
-    showToast(res.native ? `Opening Clock for ${res.hm}` : `Copied ${res.hm} · Use APK for Clock`);
+    const res = setClockAlarms(
+      selectedOption.wakeMs,
+      label,
+      prefs.alarmCount,
+      prefs.alarmGap,
+      (cur, tot, hm) => {
+        showToast(tot > 1 ? `Set alarm ${cur}/${tot} (${hm})` : `Opening Clock for ${hm}`);
+      }
+    );
+    if (!res.native) {
+      showToast(`Copied ${res.times[0]} · Use APK for Clock`);
+    } else if (prefs.alarmCount > 1) {
+      showToast(`Setting ${prefs.alarmCount} alarms from ${res.times[0]}...`);
+    }
   };
 
   const handleSetClockForPlan = () => {
     const wakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
-    const res = setClockAlarm(wakeMs, `luna wake (${activeBedtime.cycles} cycles)`);
-    showToast(res.native ? `Opening Clock for ${res.hm}` : `Copied ${res.hm} · Use APK for Clock`);
+    const res = setClockAlarms(
+      wakeMs,
+      `luna wake (${activeBedtime.cycles} cycles)`,
+      prefs.alarmCount,
+      prefs.alarmGap,
+      (cur, tot, hm) => {
+        showToast(tot > 1 ? `Set alarm ${cur}/${tot} (${hm})` : `Opening Clock for ${hm}`);
+      }
+    );
+    if (!res.native) {
+      showToast(`Copied ${res.times[0]} · Use APK for Clock`);
+    } else if (prefs.alarmCount > 1) {
+      showToast(`Setting ${prefs.alarmCount} alarms from ${res.times[0]}...`);
+    }
   };
 
   const cancelSleepMode = () => {
@@ -240,7 +264,7 @@ export default function App() {
             onClick={() => setTab('settings')}
             className="rounded-full border border-white/10 bg-white/[0.045] px-2.5 py-1 text-[11px] text-[#84899e] active:bg-white/10"
           >
-            +{prefs.latency}m onset
+            {prefs.alarmCount > 1 ? `${prefs.alarmCount} alarms · ` : ''}+{prefs.latency}m onset
           </button>
         </header>
 
@@ -357,7 +381,8 @@ export default function App() {
                 >
                   <AlarmClock className="h-4 w-4" />
                   <span>
-                    Set Clock Alarm {selectedOption ? `· ${fmtHM(new Date(selectedOption.wakeMs))}` : ''}
+                    {prefs.alarmCount > 1 ? `Set ${prefs.alarmCount} Clock Alarms` : 'Set Clock Alarm'}{' '}
+                    {selectedOption ? `· ${fmtHM(new Date(selectedOption.wakeMs))}` : ''}
                   </span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
@@ -531,7 +556,7 @@ export default function App() {
                 className="flex items-center justify-center gap-1.5 rounded-[14px] border border-white/25 bg-gradient-to-b from-[#dcc8f5]/26 to-[#947cd4]/32 py-3 text-xs font-semibold text-white active:scale-[0.98]"
               >
                 <AlarmClock className="h-3.5 w-3.5" />
-                Set {planWake} Alarm
+                {prefs.alarmCount > 1 ? `Set ${prefs.alarmCount} Alarms (${planWake})` : `Set ${planWake} Alarm`}
               </button>
               <button
                 type="button"
@@ -554,6 +579,71 @@ export default function App() {
 
         {tab === 'settings' && (
           <main className="flex flex-col gap-3.5">
+            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
+                  Heavy Sleeper Alarms
+                </span>
+                <span className="text-[11px] text-[#c8a2e8] font-medium">
+                  {prefs.alarmCount === 1 ? 'Single alarm' : `${prefs.alarmCount} alarms · every ${prefs.alarmGap}m`}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2">
+                <span className="text-xs text-[#84899e]">Alarms to set in Clock</span>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[1, 2, 3, 5, 7].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setPrefs((p) => ({ ...p, alarmCount: n }))}
+                      className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                        prefs.alarmCount === n
+                          ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
+                          : 'border-white/10 bg-white/[0.04] text-[#84899e]'
+                      }`}
+                    >
+                      {n}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {prefs.alarmCount > 1 && (
+                <>
+                  <div className="mt-3 flex flex-col gap-2">
+                    <span className="text-xs text-[#84899e]">Spacing between alarms</span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[2, 3, 5, 10].map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, alarmGap: g }))}
+                          className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
+                            prefs.alarmGap === g
+                              ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
+                              : 'border-white/10 bg-white/[0.04] text-[#84899e]'
+                          }`}
+                        >
+                          {g} min
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-3 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2 text-[11px] text-[#9ea3b8]">
+                    Preview:{' '}
+                    <span className="text-slate-200 tabular-nums">
+                      {Array.from({ length: prefs.alarmCount }, (_, i) => {
+                        const d = new Date();
+                        d.setHours(7, 30 + i * prefs.alarmGap, 0, 0);
+                        return fmtHM(d);
+                      }).join(', ')}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
               <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
                 Parameters

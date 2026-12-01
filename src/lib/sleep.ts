@@ -7,6 +7,8 @@ export interface SleepPrefs {
   ramp: boolean;
   deadlineOn: boolean;
   deadline: string;
+  alarmCount: number;
+  alarmGap: number;
 }
 
 export interface WakeOption {
@@ -44,7 +46,9 @@ export const DEFAULT_PREFS: SleepPrefs = {
   tone: 'chimes',
   ramp: true,
   deadlineOn: false,
-  deadline: '07:30'
+  deadline: '07:30',
+  alarmCount: 1,
+  alarmGap: 3
 };
 
 export function pad2(n: number): string {
@@ -151,19 +155,37 @@ export function isNativeAndroid(): boolean {
   return typeof window !== 'undefined' && typeof window.LunaAndroid?.setAlarm === 'function';
 }
 
-export function setClockAlarm(wakeMs: number, label: string): { hm: string; native: boolean } {
-  const d = new Date(wakeMs);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const hm = fmtHM(d);
-  navigator.clipboard?.writeText(hm).catch(() => {});
+export function setClockAlarms(
+  baseWakeMs: number,
+  baseLabel: string,
+  count = 1,
+  gapMins = 3,
+  onProgress?: (current: number, total: number, hm: string) => void
+): { times: string[]; native: boolean } {
+  const total = Math.max(1, Math.min(7, count));
+  const times: string[] = [];
+  for (let i = 0; i < total; i++) {
+    times.push(fmtHM(new Date(baseWakeMs + i * gapMins * 60000)));
+  }
+  navigator.clipboard?.writeText(times.join(', ')).catch(() => {});
 
-  if (window.LunaAndroid?.setAlarm) {
-    const ok = window.LunaAndroid.setAlarm(h, m, label, false);
-    if (ok) return { hm, native: true };
+  if (!window.LunaAndroid?.setAlarm) {
+    return { times, native: false };
   }
 
-  return { hm, native: false };
+  for (let i = 0; i < total; i++) {
+    const targetMs = baseWakeMs + i * gapMins * 60000;
+    const d = new Date(targetMs);
+    const label = total > 1 ? `${baseLabel} (${i + 1}/${total})` : baseLabel;
+    const skipUi = i < total - 1;
+
+    window.setTimeout(() => {
+      window.LunaAndroid?.setAlarm(d.getHours(), d.getMinutes(), label, skipUi);
+      onProgress?.(i + 1, total, fmtHM(d));
+    }, i * 450);
+  }
+
+  return { times, native: true };
 }
 
 export function downloadCalendarEvent(startMs: number, title: string, filenamePrefix = 'luna'): string {
