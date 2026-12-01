@@ -1,11 +1,14 @@
+import type { Strings } from '../lib/i18n';
+
 interface Props {
+  t: Strings;
   nowText: string;
   subtitle: string;
   onSnooze: () => void;
   onDismiss: () => void;
 }
 
-export function RingingOverlay({ nowText, subtitle, onSnooze, onDismiss }: Props) {
+export function RingingOverlay({ t, nowText, subtitle, onSnooze, onDismiss }: Props) {
   return (
     <div
       className="animate-alarm fixed inset-0 z-[60] flex flex-col items-center justify-between px-6 pt-[calc(64px+env(safe-area-inset-top))] pb-[calc(44px+env(safe-area-inset-bottom))]"
@@ -16,7 +19,7 @@ export function RingingOverlay({ nowText, subtitle, onSnooze, onDismiss }: Props
     >
       <div className="text-center">
         <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-100/80">
-          Alarm
+          {t.alarmTitle}
         </div>
         <div className="mt-1 text-[68px] font-semibold tracking-[-0.03em] tabular-nums leading-none text-white">
           {nowText}
@@ -30,14 +33,14 @@ export function RingingOverlay({ nowText, subtitle, onSnooze, onDismiss }: Props
           onClick={onSnooze}
           className="rounded-2xl border border-white/25 bg-white/12 py-4 text-base font-semibold text-white backdrop-blur-md active:bg-white/20"
         >
-          Snooze 9m
+          {t.snooze9m}
         </button>
         <button
           type="button"
           onClick={onDismiss}
           className="rounded-2xl border border-white/40 bg-[#c8a2e8]/30 py-4 text-base font-semibold text-white active:bg-[#c8a2e8]/45"
         >
-          Dismiss
+          {t.dismiss}
         </button>
       </div>
     </div>

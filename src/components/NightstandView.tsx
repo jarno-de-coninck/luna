@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Volume2, Plus, X } from 'lucide-react';
 import { fmtDur } from '../lib/sleep';
+import type { Strings } from '../lib/i18n';
 
 interface Props {
+  t: Strings;
   nowText: string;
   alarmText: string;
   cycleText: string;
@@ -17,6 +19,7 @@ interface Props {
 const DIM_LEVELS = [0.92, 0.28, 0.06];
 
 export function NightstandView({
+  t,
   nowText,
   alarmText,
   cycleText,
@@ -44,15 +47,15 @@ export function NightstandView({
       <button
         type="button"
         onClick={() => setDimIdx((d) => (d + 1) % DIM_LEVELS.length)}
-        className="cursor-pointer bg-transparent border-0 p-0 text-center transition-opacity duration-300 focus:outline-none"
+        className="cursor-pointer border-0 bg-transparent p-0 text-center transition-opacity duration-300 focus:outline-none"
         style={{ opacity }}
       >
         <div className="text-[76px] font-extralight tracking-[-0.04em] tabular-nums leading-none text-slate-100">
           {nowText}
         </div>
-        <div className="mt-3 text-sm font-semibold text-[#c8a2e8]">Alarm {alarmText}</div>
-        <div className="mt-1 text-xs text-slate-500">{fmtDur(Math.max(0, remainingMins))} remaining</div>
-        <div className="mt-4 text-[11px] text-slate-600">Tap clock to dim</div>
+        <div className="mt-3 text-sm font-semibold text-[#c8a2e8]">{t.alarmAt(alarmText)}</div>
+        <div className="mt-1 text-xs text-slate-500">{t.remaining(fmtDur(Math.max(0, remainingMins)))}</div>
+        <div className="mt-4 text-[11px] text-slate-600">{t.tapToDim}</div>
       </button>
 
       <div
@@ -70,7 +73,7 @@ export function NightstandView({
             }`}
           >
             <Volume2 className="h-3.5 w-3.5" />
-            Brown Noise
+            {t.brownNoise}
           </button>
           <button
             type="button"
@@ -78,7 +81,7 @@ export function NightstandView({
             className="flex items-center justify-center gap-1.5 rounded-[13px] border border-white/10 bg-white/5 px-3 py-3 text-xs font-semibold text-slate-300 active:bg-white/10"
           >
             <Plus className="h-3.5 w-3.5" />
-            10 min
+            {t.plus10}
           </button>
         </div>
         <button
@@ -87,7 +90,7 @@ export function NightstandView({
           className="flex items-center justify-center gap-1.5 rounded-[13px] border border-red-400/30 bg-white/5 px-3 py-3 text-xs font-semibold text-red-300 active:bg-red-500/10"
         >
           <X className="h-3.5 w-3.5" />
-          Cancel
+          {t.cancel}
         </button>
       </div>
     </div>

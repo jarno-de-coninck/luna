@@ -1,6 +1,9 @@
+import { detectLang, type Lang, type Strings } from './i18n';
+
 export type AlarmTone = 'chimes' | 'pulse' | 'radar';
 
 export interface SleepPrefs {
+  lang: Lang;
   latency: number;
   cycleLen: number;
   tone: AlarmTone;
@@ -40,16 +43,19 @@ export interface SleepSession {
   info: string;
 }
 
-export const DEFAULT_PREFS: SleepPrefs = {
-  latency: 15,
-  cycleLen: 90,
-  tone: 'chimes',
-  ramp: true,
-  deadlineOn: false,
-  deadline: '07:30',
-  alarmCount: 1,
-  alarmGap: 3
-};
+export function getDefaultPrefs(): SleepPrefs {
+  return {
+    lang: detectLang(),
+    latency: 15,
+    cycleLen: 90,
+    tone: 'chimes',
+    ramp: true,
+    deadlineOn: false,
+    deadline: '07:30',
+    alarmCount: 1,
+    alarmGap: 3
+  };
+}
 
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -78,39 +84,71 @@ export function nextOccurrenceMs(nowMs: number, timeStr: string, minAheadMins = 
   return target.getTime();
 }
 
-export function computeWakeOptions(nowMs: number, prefs: SleepPrefs): WakeOption[] {
+// Always returns exactly 4 sleep options (2x2 grid, fits on 1 screen without scrolling)
+export function computeSleepOptions(nowMs: number, prefs: SleepPrefs, t: Strings): WakeOption[] {
   const fallAsleepMs = nowMs + prefs.latency * 60000;
-  const opts: WakeOption[] = [
-    { cycles: 3, mins: prefs.cycleLen * 3, tag: 'Short', optimal: false },
-    { cycles: 4, mins: prefs.cycleLen * 4, tag: 'Balanced', optimal: false },
-    { cycles: 5, mins: prefs.cycleLen * 5, tag: 'Optimal', optimal: true },
-    { cycles: 6, mins: prefs.cycleLen * 6, tag: 'Full', optimal: false },
-    { cycles: 0, mins: 20, tag: 'Nap', optimal: false }
-  ].map((o) => ({
-    ...o,
-    wakeMs: fallAsleepMs + o.mins * 60000,
-    label: o.cycles ? `${o.cycles} cycles · ${fmtDur(o.mins)}` : '20m power nap'
-  }));
+  const baseCycles = [
+    { cycles: 3, tag: t.tagShort, optimal: false },
+    { cycles: 4, tag: t.tagBalanced, optimal: false },
+    { cycles: 5, tag: t.tagOptimal, optimal: true },
+    { cycles: 6, tag: t.tagFull, optimal: false }
+  ];
+
+  const opts: WakeOption[] = baseCycles.map((o) => {
+    const mins = prefs.cycleLen * o.cycles;
+    return {
+      cycles: o.cycles,
+      mins,
+      wakeMs: fallAsleepMs + mins * 60000,
+      tag: o.tag,
+      optimal: o.optimal,
+      label: `${t.cycleCount(o.cycles)} · ${fmtDur(mins)}`
+    };
+  });
 
   if (prefs.deadlineOn) {
     const deadMs = nextOccurrenceMs(nowMs, prefs.deadline, 15);
     const availMins = Math.floor((deadMs - fallAsleepMs) / 60000);
     const bestCycles = Math.max(1, Math.floor(availMins / prefs.cycleLen));
-    const bestWakeMs = fallAsleepMs + bestCycles * prefs.cycleLen * 60000;
-    opts.unshift({
+    const bestWakeMs = Math.min(deadMs, fallAsleepMs + bestCycles * prefs.cycleLen * 60000);
+
+    // Highlight matching cycle in place, or replace the 6-cycle slot to keep a crisp 2x2 grid
+    const existingIdx = opts.findIndex((o) => o.cycles === bestCycles);
+    const smartOpt: WakeOption = {
       cycles: bestCycles,
       mins: bestCycles * prefs.cycleLen,
-      wakeMs: bestWakeMs <= deadMs ? bestWakeMs : deadMs,
-      tag: `Before ${prefs.deadline}`,
+      wakeMs: bestWakeMs,
+      tag: t.tagBefore(prefs.deadline),
       smart: true,
-      label: `${bestCycles} cycles · ${fmtDur(bestCycles * prefs.cycleLen)}`
-    });
+      label: `${t.cycleCount(bestCycles)} · ${fmtDur(bestCycles * prefs.cycleLen)}`
+    };
+    if (existingIdx >= 0) {
+      opts[existingIdx] = smartOpt;
+    } else {
+      opts[0] = smartOpt;
+    }
   }
 
   return opts;
 }
 
-export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPrefs): BedtimeOption[] {
+// Exactly 4 nap options (2x2 grid)
+export function computeNapOptions(nowMs: number, prefs: SleepPrefs, t: Strings): WakeOption[] {
+  const napLatency = Math.min(prefs.latency, 10);
+  const startMs = nowMs + napLatency * 60000;
+  return [
+    { cycles: 0, mins: 10, tag: t.tagMicro, optimal: false },
+    { cycles: 0, mins: 20, tag: t.tagPower, optimal: true },
+    { cycles: 0, mins: 30, tag: t.tagRefresh, optimal: false },
+    { cycles: 1, mins: prefs.cycleLen, tag: t.tagFullNap, optimal: false }
+  ].map((n) => ({
+    ...n,
+    wakeMs: startMs + n.mins * 60000,
+    label: n.cycles === 1 ? `${t.cycleCount(1)} · ${fmtDur(n.mins)}` : t.napDuration(n.mins)
+  }));
+}
+
+export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPrefs, t: Strings): BedtimeOption[] {
   const wakeMs = nextOccurrenceMs(nowMs, wakeTime, 30);
 
   return [6, 5, 4, 3].map((cycles) => {
@@ -119,21 +157,18 @@ export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPre
     const diffMins = Math.round((bedMs - nowMs) / 60000);
     const passed = diffMins < -5;
 
-    let relativeText = 'Go to bed now';
-    if (passed) {
-      relativeText = `${fmtDur(-diffMins)} ago`;
-    } else if (diffMins > 2) {
-      relativeText = `in ${fmtDur(diffMins)}`;
-    }
+    let relativeText = t.goNow;
+    if (passed) relativeText = t.agoTime(fmtDur(-diffMins));
+    else if (diffMins > 2) relativeText = t.inTime(fmtDur(diffMins));
 
-    const tag = cycles === 5 ? 'Optimal' : cycles === 6 ? 'Full' : cycles === 4 ? 'Balanced' : 'Short';
+    const tag = cycles === 5 ? t.tagOptimal : cycles === 6 ? t.tagFull : cycles === 4 ? t.tagBalanced : t.tagShort;
     return {
       cycles,
       mins,
       bedMs,
       wakeMs,
       time: fmtHM(new Date(bedMs)),
-      label: `${cycles} cycles · ${fmtDur(mins)}`,
+      label: `${t.cycleCount(cycles)} · ${fmtDur(mins)}`,
       tag,
       optimal: cycles === 5,
       passed,

@@ -1,32 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, Bell, Calendar, Check, Clock, Moon, Settings, Volume2 } from 'lucide-react';
+import { AlarmClock, Bell, Calendar, Check, Clock, Globe, Moon, Settings, Volume2 } from 'lucide-react';
 import {
-  DEFAULT_PREFS,
   type AlarmTone,
   type SleepPrefs,
   type SleepSession,
   computeBedtimes,
-  computeWakeOptions,
+  computeNapOptions,
+  computeSleepOptions,
   downloadCalendarEvent,
   fmtDur,
   fmtHM,
+  getDefaultPrefs,
   isNativeAndroid,
   nextOccurrenceMs,
   setClockAlarms
 } from './lib/sleep';
+import { LANG_NAMES, TRANSLATIONS, type Lang } from './lib/i18n';
 import { soundEngine } from './lib/audio';
 import { NightstandView } from './components/NightstandView';
 import { RingingOverlay } from './components/RingingOverlay';
 
 type Tab = 'sleep' | 'plan' | 'settings';
+type SleepMode = 'sleep' | 'nap';
 
 const QUICK_WAKE_TIMES = ['06:30', '07:00', '07:30', '08:00', '09:00'];
 
 function loadPrefs(): SleepPrefs {
+  const defaults = getDefaultPrefs();
   try {
-    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('luna_prefs') || '{}') };
+    return { ...defaults, ...JSON.parse(localStorage.getItem('luna_prefs') || '{}') };
   } catch {
-    return DEFAULT_PREFS;
+    return defaults;
   }
 }
 
@@ -40,10 +44,11 @@ function loadHistory(): SleepSession[] {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('sleep');
+  const [sleepMode, setSleepMode] = useState<SleepMode>('sleep');
   const [prefs, setPrefs] = useState<SleepPrefs>(loadPrefs);
   const [history, setHistory] = useState<SleepSession[]>(loadHistory);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [selectedIdx, setSelectedIdx] = useState(() => (loadPrefs().deadlineOn ? 0 : 2));
+  const [selectedIdx, setSelectedIdx] = useState(2);
   const [planWake, setPlanWake] = useState(() => loadPrefs().deadline || '07:30');
   const [selectedBedCycles, setSelectedBedCycles] = useState<number>(5);
 
@@ -54,9 +59,10 @@ export default function App() {
   const [isRinging, setIsRinging] = useState(false);
   const [ringSubtitle, setRingSubtitle] = useState('');
   const [noiseOn, setNoiseOn] = useState(false);
-  const [wakeLockStatus, setWakeLockStatus] = useState('Background audio');
+  const [wakeLockStatus, setWakeLockStatus] = useState('');
   const [toast, setToast] = useState('');
 
+  const t = TRANSLATIONS[prefs.lang] || TRANSLATIONS.en;
   const nativeApp = isNativeAndroid();
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -76,20 +82,23 @@ export default function App() {
   }, [history]);
 
   const minuteBucket = Math.floor(nowMs / 60000) * 60000;
-  const wakeOptions = useMemo(() => computeWakeOptions(minuteBucket, prefs), [minuteBucket, prefs]);
+
+  // Always a clean 2x2 grid (4 cards) so everything fits on 1 phone screen with zero scrolling
+  const wakeOptions = useMemo(
+    () => (sleepMode === 'sleep' ? computeSleepOptions(minuteBucket, prefs, t) : computeNapOptions(minuteBucket, prefs, t)),
+    [sleepMode, minuteBucket, prefs, t]
+  );
+  const smartOption = sleepMode === 'sleep' ? wakeOptions.find((o) => o.smart) : undefined;
   const safeSelectedIdx = Math.min(selectedIdx, Math.max(0, wakeOptions.length - 1));
   const selectedOption = wakeOptions[safeSelectedIdx];
 
-  const bedtimes = useMemo(() => computeBedtimes(minuteBucket, planWake, prefs), [minuteBucket, planWake, prefs]);
-
-  // Best upcoming bedtime recommendation (prefers 5 cycles, otherwise highest upcoming cycle)
+  const bedtimes = useMemo(() => computeBedtimes(minuteBucket, planWake, prefs, t), [minuteBucket, planWake, prefs, t]);
   const recommendedBedtime = useMemo(() => {
     const five = bedtimes.find((b) => b.cycles === 5 && !b.passed);
     if (five) return five;
     const upcoming = bedtimes.find((b) => !b.passed);
     return upcoming || bedtimes[bedtimes.length - 1];
   }, [bedtimes]);
-
   const activeBedtime = bedtimes.find((b) => b.cycles === selectedBedCycles) || recommendedBedtime;
 
   const acquireWakeLock = async () => {
@@ -98,16 +107,14 @@ export default function App() {
       try {
         const sentinel = await navigator.wakeLock.request('screen');
         wakeLockRef.current = sentinel;
-        setWakeLockStatus('Wake lock on');
-        sentinel.addEventListener('release', () => {
-          setWakeLockStatus('Background audio');
-        });
+        setWakeLockStatus(t.wakeLockOn);
+        sentinel.addEventListener('release', () => setWakeLockStatus(t.bgAudio));
         return;
       } catch {
         // Fall through
       }
     }
-    setWakeLockStatus(window.LunaAndroid ? 'Screen awake' : 'Background audio');
+    setWakeLockStatus(window.LunaAndroid ? t.screenAwake : t.bgAudio);
   };
 
   const releaseWakeLock = () => {
@@ -120,9 +127,7 @@ export default function App() {
 
   useEffect(() => {
     const onVis = () => {
-      if (document.visibilityState === 'visible' && armedTargetMs && !isRinging) {
-        acquireWakeLock();
-      }
+      if (document.visibilityState === 'visible' && armedTargetMs && !isRinging) acquireWakeLock();
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
@@ -130,23 +135,28 @@ export default function App() {
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      const t = Date.now();
-      setNowMs(t);
-      if (armedTargetMs && !isRinging && t >= armedTargetMs) {
+      const now = Date.now();
+      setNowMs(now);
+      if (armedTargetMs && !isRinging && now >= armedTargetMs) {
         setIsRinging(true);
-        setRingSubtitle(armedInfo || 'End of cycle');
+        setRingSubtitle(armedInfo || t.endOfCycle);
         setNoiseOn(false);
         soundEngine.startAlarm(prefs.tone, prefs.ramp);
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [armedTargetMs, isRinging, armedInfo, prefs.tone, prefs.ramp]);
+  }, [armedTargetMs, isRinging, armedInfo, prefs.tone, prefs.ramp, t.endOfCycle]);
+
+  const switchSleepMode = (mode: SleepMode) => {
+    setSleepMode(mode);
+    setSelectedIdx(mode === 'nap' ? 1 : 2);
+  };
 
   const startSleepMode = () => {
     if (!selectedOption) return;
     soundEngine.unlock();
     const hm = fmtHM(new Date(selectedOption.wakeMs));
-    const cyc = selectedOption.cycles ? `${selectedOption.cycles} cycles` : 'Power nap';
+    const cyc = selectedOption.cycles ? t.cycleCount(selectedOption.cycles) : t.modeNap;
     setArmedTargetMs(selectedOption.wakeMs);
     setArmedLabel(hm);
     setArmedCycleText(cyc);
@@ -157,39 +167,28 @@ export default function App() {
 
   const handleSetClockForSleep = () => {
     if (!selectedOption) return;
-    const label = selectedOption.cycles ? `luna (${selectedOption.cycles} cycles)` : 'luna nap';
-    const res = setClockAlarms(
-      selectedOption.wakeMs,
-      label,
-      prefs.alarmCount,
-      prefs.alarmGap,
-      (cur, tot, hm) => {
-        showToast(tot > 1 ? `Set alarm ${cur}/${tot} (${hm})` : `Opening Clock for ${hm}`);
-      }
-    );
-    if (!res.native) {
-      showToast(`Copied ${res.times[0]} · Use APK for Clock`);
-    } else if (prefs.alarmCount > 1) {
-      showToast(`Setting ${prefs.alarmCount} alarms from ${res.times[0]}...`);
-    }
+    const label = selectedOption.cycles ? `luna (${t.cycleCount(selectedOption.cycles)})` : `luna (${t.modeNap})`;
+    const count = sleepMode === 'nap' ? 1 : prefs.alarmCount;
+    const res = setClockAlarms(selectedOption.wakeMs, label, count, prefs.alarmGap, (cur, tot, hm) => {
+      showToast(tot > 1 ? t.toastSetProgress(cur, tot, hm) : t.toastOpeningClock(hm));
+    });
+    if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
+    else if (count > 1) showToast(t.toastSettingMulti(count, res.times[0]));
   };
 
   const handleSetClockForPlan = () => {
     const wakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
     const res = setClockAlarms(
       wakeMs,
-      `luna wake (${activeBedtime.cycles} cycles)`,
+      `luna (${t.cycleCount(activeBedtime.cycles)})`,
       prefs.alarmCount,
       prefs.alarmGap,
       (cur, tot, hm) => {
-        showToast(tot > 1 ? `Set alarm ${cur}/${tot} (${hm})` : `Opening Clock for ${hm}`);
+        showToast(tot > 1 ? t.toastSetProgress(cur, tot, hm) : t.toastOpeningClock(hm));
       }
     );
-    if (!res.native) {
-      showToast(`Copied ${res.times[0]} · Use APK for Clock`);
-    } else if (prefs.alarmCount > 1) {
-      showToast(`Setting ${prefs.alarmCount} alarms from ${res.times[0]}...`);
-    }
+    if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
+    else if (prefs.alarmCount > 1) showToast(t.toastSettingMulti(prefs.alarmCount, res.times[0]));
   };
 
   const cancelSleepMode = () => {
@@ -207,13 +206,13 @@ export default function App() {
     setArmedTargetMs(nextMs);
     setArmedLabel(hm);
     soundEngine.startKeepAlive(hm, armedInfo);
-    showToast(`Shifted to ${hm}`);
+    showToast(t.toastShifted(hm));
   };
 
   const handleTestAlarm = () => {
     soundEngine.unlock();
     setIsRinging(true);
-    setRingSubtitle('Sound preview');
+    setRingSubtitle(t.soundPreview);
     soundEngine.startAlarm(prefs.tone, false);
   };
 
@@ -224,11 +223,11 @@ export default function App() {
     const hm = fmtHM(new Date(nextMs));
     setArmedTargetMs(nextMs);
     setArmedLabel(hm);
-    setArmedCycleText('Snoozed');
-    setArmedInfo('Snoozed 9m');
+    setArmedCycleText(t.snooze9m);
+    setArmedInfo(t.snooze9m);
     acquireWakeLock();
-    soundEngine.startKeepAlive(hm, 'Snoozed');
-    showToast('Snoozed 9m');
+    soundEngine.startKeepAlive(hm, t.snooze9m);
+    showToast(t.toastSnoozed);
   };
 
   const handleDismiss = () => {
@@ -248,12 +247,14 @@ export default function App() {
   };
 
   const nowText = fmtHM(new Date(nowMs));
-  const fallAsleepText = fmtHM(new Date(minuteBucket + prefs.latency * 60000));
+  const fallAsleepText = fmtHM(new Date(minuteBucket + (sleepMode === 'nap' ? Math.min(prefs.latency, 10) : prefs.latency) * 60000));
   const remainingMins = armedTargetMs ? Math.ceil((armedTargetMs - nowMs) / 60000) : 0;
+  const activeCount = sleepMode === 'nap' ? 1 : prefs.alarmCount;
+  const selectedTimeStr = selectedOption ? fmtHM(new Date(selectedOption.wakeMs)) : '';
 
   return (
     <div className="bg-luna flex min-h-dvh w-full justify-center">
-      <div className="flex min-h-dvh w-full max-w-[440px] flex-col gap-3.5 px-4 pt-[calc(16px+env(safe-area-inset-top))] pb-[calc(92px+env(safe-area-inset-bottom))]">
+      <div className="flex min-h-dvh w-full max-w-[440px] flex-col gap-3 px-4 pt-[calc(12px+env(safe-area-inset-top))] pb-[calc(86px+env(safe-area-inset-bottom))]">
         <header className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-[13px] font-bold tracking-[0.18em] lowercase">
             <Moon className="h-4 w-4 text-[#c8a2e8]" />
@@ -264,83 +265,112 @@ export default function App() {
             onClick={() => setTab('settings')}
             className="rounded-full border border-white/10 bg-white/[0.045] px-2.5 py-1 text-[11px] text-[#84899e] active:bg-white/10"
           >
-            {prefs.alarmCount > 1 ? `${prefs.alarmCount} alarms · ` : ''}+{prefs.latency}m onset
+            {prefs.alarmCount > 1 ? `${t.alarmsShort(prefs.alarmCount)} · ` : ''}
+            {t.toSleepPill(prefs.latency)}
           </button>
         </header>
 
         {tab === 'sleep' && (
-          <main className="flex flex-col gap-3.5">
-            <div className="py-2.5 text-center">
-              <div className="bg-gradient-to-b from-white to-[#cfd7f0] bg-clip-text text-[58px] font-semibold tracking-[-0.04em] tabular-nums leading-none text-transparent">
+          <main className="flex flex-col gap-3">
+            <div className="py-1.5 text-center">
+              <div className="bg-gradient-to-b from-white to-[#cfd7f0] bg-clip-text text-[52px] font-semibold tracking-[-0.04em] tabular-nums leading-none text-transparent">
                 {nowText}
               </div>
-              <p className="mt-2 text-xs text-[#84899e]">
-                Sleeping now &middot; asleep around <span className="text-slate-200">{fallAsleepText}</span>
+              <p className="mt-1.5 text-xs text-[#84899e]">
+                {t.asleepAround(fallAsleepText)}
               </p>
             </div>
 
-            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[13px] font-semibold">Latest wake-up</div>
-                  <div className="text-[11px] text-[#84899e]">
-                    {prefs.deadlineOn && wakeOptions[0]?.smart
-                      ? `Best cycle ends at ${fmtHM(new Date(wakeOptions[0].wakeMs))} (${wakeOptions[0].cycles} cycles)`
-                      : 'Auto-pick best cycle before cutoff'}
+            {sleepMode === 'sleep' && (
+              <div className="rounded-[16px] border border-white/10 bg-[#14151e]/75 px-3.5 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.3)] backdrop-blur-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold">{t.latestWake}</div>
+                    <div className="truncate text-[11px] text-[#84899e]">
+                      {prefs.deadlineOn && smartOption
+                        ? t.bestBefore(fmtHM(new Date(smartOption.wakeMs)), smartOption.cycles)
+                        : t.latestWakeSub}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <input
+                      type="time"
+                      value={prefs.deadline}
+                      onChange={(e) => {
+                        const val = e.target.value || '07:30';
+                        setPrefs((p) => ({ ...p, deadline: val }));
+                        setPlanWake(val);
+                      }}
+                      className="rounded-[10px] border border-white/10 bg-white/[0.07] px-2 py-1 text-[14px] font-semibold text-white outline-none focus:border-[#c8a2e8]"
+                    />
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={prefs.deadlineOn}
+                      onClick={() => {
+                        const next = !prefs.deadlineOn;
+                        setPrefs((p) => ({ ...p, deadlineOn: next }));
+                        if (next) {
+                          const nextOpts = computeSleepOptions(minuteBucket, { ...prefs, deadlineOn: true }, t);
+                          const smartIdx = nextOpts.findIndex((o) => o.smart);
+                          if (smartIdx >= 0) setSelectedIdx(smartIdx);
+                        } else {
+                          setSelectedIdx(2);
+                        }
+                      }}
+                      className={`relative h-6 w-[42px] shrink-0 rounded-full border transition ${
+                        prefs.deadlineOn
+                          ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/55'
+                          : 'border-white/10 bg-white/12'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform ${
+                          prefs.deadlineOn ? 'translate-x-[18px]' : ''
+                        }`}
+                      />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="time"
-                    value={prefs.deadline}
-                    onChange={(e) => {
-                      const val = e.target.value || '07:30';
-                      setPrefs((p) => ({ ...p, deadline: val }));
-                      setPlanWake(val);
-                    }}
-                    className="rounded-[10px] border border-white/10 bg-white/[0.07] px-2.5 py-1.5 text-[15px] font-semibold text-white outline-none focus:border-[#c8a2e8]"
-                  />
+              </div>
+            )}
+
+            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
+                  {sleepMode === 'sleep' ? t.wakeTimes : t.napTimes}
+                </span>
+                <div className="inline-flex rounded-full border border-white/10 bg-white/[0.04] p-0.5 text-[11px] font-semibold">
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={prefs.deadlineOn}
-                    onClick={() => {
-                      const next = !prefs.deadlineOn;
-                      setPrefs((p) => ({ ...p, deadlineOn: next }));
-                      setSelectedIdx(next ? 0 : 2);
-                    }}
-                    className={`relative h-6 w-[42px] shrink-0 rounded-full border transition ${
-                      prefs.deadlineOn
-                        ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/55'
-                        : 'border-white/10 bg-white/12'
+                    onClick={() => switchSleepMode('sleep')}
+                    className={`rounded-full px-2.5 py-0.5 transition ${
+                      sleepMode === 'sleep' ? 'bg-[#c8a2e8]/25 text-white' : 'text-[#84899e]'
                     }`}
                   >
-                    <span
-                      className={`absolute top-0.5 left-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform ${
-                        prefs.deadlineOn ? 'translate-x-[18px]' : ''
-                      }`}
-                    />
+                    {t.modeSleep}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchSleepMode('nap')}
+                    className={`rounded-full px-2.5 py-0.5 transition ${
+                      sleepMode === 'nap' ? 'bg-[#c8a2e8]/25 text-white' : 'text-[#84899e]'
+                    }`}
+                  >
+                    {t.modeNap}
                   </button>
                 </div>
               </div>
-            </div>
 
-            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-                  Wake Times
-                </span>
-                <span className="text-[11px] text-[#84899e]">{prefs.cycleLen}m cycles</span>
-              </div>
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 {wakeOptions.map((opt, idx) => {
                   const active = idx === safeSelectedIdx;
                   return (
                     <button
-                      key={`${opt.cycles}-${opt.tag}`}
+                      key={`${sleepMode}-${idx}-${opt.tag}`}
                       type="button"
                       onClick={() => setSelectedIdx(idx)}
-                      className={`relative flex flex-col items-start gap-0.5 rounded-[14px] border p-3 text-left transition active:scale-[0.97] ${
+                      className={`relative flex flex-col items-start gap-0.5 rounded-[14px] border p-2.5 text-left transition active:scale-[0.97] ${
                         active
                           ? 'border-[#dcc8f5]/70 bg-gradient-to-br from-[#c8a2e8]/20 to-[#b8c8ec]/10 shadow-[0_0_20px_rgba(200,162,232,0.18)]'
                           : 'border-white/10 bg-white/[0.035]'
@@ -351,7 +381,7 @@ export default function App() {
                           <Check className="h-2.5 w-2.5" />
                         </span>
                       )}
-                      <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
+                      <span className="text-[23px] font-semibold tracking-[-0.02em] tabular-nums leading-tight">
                         {fmtHM(new Date(opt.wakeMs))}
                       </span>
                       <span className="text-[11px] text-[#84899e]">{opt.label}</span>
@@ -381,8 +411,9 @@ export default function App() {
                 >
                   <AlarmClock className="h-4 w-4" />
                   <span>
-                    {prefs.alarmCount > 1 ? `Set ${prefs.alarmCount} Clock Alarms` : 'Set Clock Alarm'}{' '}
-                    {selectedOption ? `· ${fmtHM(new Date(selectedOption.wakeMs))}` : ''}
+                    {activeCount > 1
+                      ? t.setAlarmMulti(activeCount, selectedTimeStr)
+                      : t.setAlarmSingle(selectedTimeStr)}
                   </span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
@@ -392,19 +423,19 @@ export default function App() {
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
                   >
                     <Moon className="h-3.5 w-3.5" />
-                    Nightstand Mode
+                    {t.nightstandMode}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       if (!selectedOption) return;
-                      const hm = downloadCalendarEvent(selectedOption.wakeMs, `Wake up (${selectedOption.label})`, 'wake');
-                      showToast(`Saved ${hm} calendar alert`);
+                      const hm = downloadCalendarEvent(selectedOption.wakeMs, `luna (${selectedOption.label})`, 'wake');
+                      showToast(t.toastSavedCal(hm));
                     }}
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
                   >
                     <Calendar className="h-3.5 w-3.5" />
-                    Calendar Alert
+                    {t.calendarAlert}
                   </button>
                 </div>
               </>
@@ -416,9 +447,7 @@ export default function App() {
                   className="flex w-full items-center justify-center gap-2 rounded-[15px] border border-white/25 bg-gradient-to-b from-[#dcc8f5]/28 to-[#947cd4]/34 py-3.5 text-[15px] font-semibold text-white shadow-[0_10px_28px_rgba(148,124,212,0.24)] active:scale-[0.98]"
                 >
                   <Moon className="h-4 w-4" />
-                  <span>
-                    Arm Nightstand {selectedOption ? `· ${fmtHM(new Date(selectedOption.wakeMs))}` : ''}
-                  </span>
+                  <span>{t.armNightstand(selectedTimeStr)}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -427,19 +456,19 @@ export default function App() {
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
                   >
                     <AlarmClock className="h-3.5 w-3.5" />
-                    Set in Clock
+                    {t.setInClock}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       if (!selectedOption) return;
-                      const hm = downloadCalendarEvent(selectedOption.wakeMs, `Wake up (${selectedOption.label})`, 'wake');
-                      showToast(`Saved ${hm} calendar alert`);
+                      const hm = downloadCalendarEvent(selectedOption.wakeMs, `luna (${selectedOption.label})`, 'wake');
+                      showToast(t.toastSavedCal(hm));
                     }}
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
                   >
                     <Calendar className="h-3.5 w-3.5" />
-                    Calendar Alert
+                    {t.calendarAlert}
                   </button>
                 </div>
               </>
@@ -448,12 +477,12 @@ export default function App() {
         )}
 
         {tab === 'plan' && (
-          <main className="flex flex-col gap-3.5">
+          <main className="flex flex-col gap-3">
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-sm font-semibold">I want to wake up at</div>
-                  <div className="text-[11px] text-[#84899e]">Includes +{prefs.latency}m to fall asleep</div>
+                  <div className="text-sm font-semibold">{t.wantToWakeAt}</div>
+                  <div className="text-[11px] text-[#84899e]">{t.includesFallAsleep(prefs.latency)}</div>
                 </div>
                 <input
                   type="time"
@@ -462,55 +491,54 @@ export default function App() {
                   className="rounded-[10px] border border-white/10 bg-white/[0.07] px-2.5 py-1.5 text-[16px] font-semibold text-white outline-none focus:border-[#c8a2e8]"
                 />
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {QUICK_WAKE_TIMES.map((t) => (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {QUICK_WAKE_TIMES.map((timeVal) => (
                   <button
-                    key={t}
+                    key={timeVal}
                     type="button"
-                    onClick={() => setPlanWake(t)}
+                    onClick={() => setPlanWake(timeVal)}
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                      planWake === t
+                      planWake === timeVal
                         ? 'border-[#dcc8f5]/70 bg-[#c8a2e8]/22 text-white'
                         : 'border-white/10 bg-white/[0.04] text-[#84899e] active:bg-white/10'
                     }`}
                   >
-                    {t}
+                    {timeVal}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Best bedtime recommendation banner */}
-            <div className="rounded-[18px] border border-[#dcc8f5]/45 bg-gradient-to-br from-[#c8a2e8]/18 via-[#181926]/80 to-[#14151e]/85 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.36)] backdrop-blur-xl">
+            <div className="rounded-[18px] border border-[#dcc8f5]/45 bg-gradient-to-br from-[#c8a2e8]/18 via-[#181926]/80 to-[#14151e]/85 p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.36)] backdrop-blur-xl">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#e5d4f7]">
-                  {recommendedBedtime.cycles === 5 ? 'Optimal Bedtime' : 'Best Next Bedtime'}
+                  {recommendedBedtime.cycles === 5 ? t.optimalBedtime : t.nextBestBedtime}
                 </span>
                 <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                   {recommendedBedtime.relativeText}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-baseline gap-2.5">
-                <span className="text-[42px] font-semibold tracking-[-0.03em] tabular-nums leading-none text-white">
+              <div className="mt-1 flex items-baseline gap-2.5">
+                <span className="text-[38px] font-semibold tracking-[-0.03em] tabular-nums leading-none text-white">
                   {recommendedBedtime.time}
                 </span>
                 <span className="text-xs text-[#cfd4e6]">
-                  for {fmtDur(recommendedBedtime.mins)} ({recommendedBedtime.cycles} cycles)
+                  {t.forDurationCycles(fmtDur(recommendedBedtime.mins), recommendedBedtime.cycles)}
                 </span>
               </div>
-              <p className="mt-1.5 text-[11px] text-[#9ea3b8]">
-                Get in bed at {recommendedBedtime.time} so you finish cycle {recommendedBedtime.cycles} right at {planWake}.
+              <p className="mt-1 text-[11px] text-[#9ea3b8]">
+                {t.bedtimeHint(recommendedBedtime.time, planWake)}
               </p>
             </div>
 
-            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
+            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-xl">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-                  All Bedtime Windows
+                  {t.allBedtimes}
                 </span>
-                <span className="text-[11px] text-[#84899e]">Wake {planWake}</span>
+                <span className="text-[11px] text-[#84899e]">{t.wakeLabel(planWake)}</span>
               </div>
-              <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 {bedtimes.map((b) => {
                   const selected = b.cycles === activeBedtime.cycles;
                   return (
@@ -518,7 +546,7 @@ export default function App() {
                       key={b.cycles}
                       type="button"
                       onClick={() => setSelectedBedCycles(b.cycles)}
-                      className={`relative flex flex-col items-start gap-0.5 rounded-[14px] border p-3 text-left transition active:scale-[0.97] ${
+                      className={`relative flex flex-col items-start gap-0.5 rounded-[14px] border p-2.5 text-left transition active:scale-[0.97] ${
                         selected
                           ? 'border-[#dcc8f5]/70 bg-gradient-to-br from-[#c8a2e8]/20 to-[#b8c8ec]/10 shadow-[0_0_20px_rgba(200,162,232,0.16)]'
                           : 'border-white/10 bg-white/[0.035]'
@@ -529,7 +557,7 @@ export default function App() {
                           <Check className="h-2.5 w-2.5" />
                         </span>
                       )}
-                      <span className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
+                      <span className="text-[22px] font-semibold tracking-[-0.02em] tabular-nums leading-tight">
                         {b.time}
                       </span>
                       <span className="text-[11px] text-[#84899e]">{b.label}</span>
@@ -556,41 +584,65 @@ export default function App() {
                 className="flex items-center justify-center gap-1.5 rounded-[14px] border border-white/25 bg-gradient-to-b from-[#dcc8f5]/26 to-[#947cd4]/32 py-3 text-xs font-semibold text-white active:scale-[0.98]"
               >
                 <AlarmClock className="h-3.5 w-3.5" />
-                {prefs.alarmCount > 1 ? `Set ${prefs.alarmCount} Alarms (${planWake})` : `Set ${planWake} Alarm`}
+                {prefs.alarmCount > 1
+                  ? t.setWakeAlarmMulti(prefs.alarmCount, planWake)
+                  : t.setWakeAlarmSingle(planWake)}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   const hm = downloadCalendarEvent(
                     activeBedtime.bedMs,
-                    `Time for bed (${activeBedtime.cycles} cycles for ${planWake})`,
+                    `luna (${t.cycleCount(activeBedtime.cycles)} · ${planWake})`,
                     'bedtime'
                   );
-                  showToast(`Saved ${hm} bedtime reminder`);
+                  showToast(t.toastSavedReminder(hm));
                 }}
                 className="flex items-center justify-center gap-1.5 rounded-[14px] border border-white/10 bg-white/[0.055] py-3 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
               >
                 <Bell className="h-3.5 w-3.5" />
-                Remind at {activeBedtime.time}
+                {t.remindAt(activeBedtime.time)}
               </button>
             </div>
           </main>
         )}
 
         {tab === 'settings' && (
-          <main className="flex flex-col gap-3.5">
+          <main className="flex flex-col gap-3">
+            <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[13px] font-medium">
+                  <Globe className="h-4 w-4 text-[#c8a2e8]" />
+                  <span>{t.language}</span>
+                </div>
+                <select
+                  value={prefs.lang}
+                  onChange={(e) => setPrefs((p) => ({ ...p, lang: e.target.value as Lang }))}
+                  className="rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-1.5 text-[13px] text-white outline-none"
+                >
+                  {(Object.keys(LANG_NAMES) as Lang[]).map((code) => (
+                    <option key={code} value={code}>
+                      {LANG_NAMES[code]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-                  Heavy Sleeper Alarms
+                  {t.heavySleeper}
                 </span>
-                <span className="text-[11px] text-[#c8a2e8] font-medium">
-                  {prefs.alarmCount === 1 ? 'Single alarm' : `${prefs.alarmCount} alarms · every ${prefs.alarmGap}m`}
+                <span className="text-[11px] font-medium text-[#c8a2e8]">
+                  {prefs.alarmCount === 1
+                    ? t.singleAlarm
+                    : t.multiAlarmSummary(prefs.alarmCount, prefs.alarmGap)}
                 </span>
               </div>
 
               <div className="mt-3 flex flex-col gap-2">
-                <span className="text-xs text-[#84899e]">Alarms to set in Clock</span>
+                <span className="text-xs text-[#84899e]">{t.alarmsToSet}</span>
                 <div className="grid grid-cols-5 gap-1.5">
                   {[1, 2, 3, 5, 7].map((n) => (
                     <button
@@ -612,7 +664,7 @@ export default function App() {
               {prefs.alarmCount > 1 && (
                 <>
                   <div className="mt-3 flex flex-col gap-2">
-                    <span className="text-xs text-[#84899e]">Spacing between alarms</span>
+                    <span className="text-xs text-[#84899e]">{t.spacing}</span>
                     <div className="grid grid-cols-4 gap-1.5">
                       {[2, 3, 5, 10].map((g) => (
                         <button
@@ -625,14 +677,14 @@ export default function App() {
                               : 'border-white/10 bg-white/[0.04] text-[#84899e]'
                           }`}
                         >
-                          {g} min
+                          {t.minShort(g)}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="mt-3 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2 text-[11px] text-[#9ea3b8]">
-                    Preview:{' '}
-                    <span className="text-slate-200 tabular-nums">
+                    {t.preview}:{' '}
+                    <span className="tabular-nums text-slate-200">
                       {Array.from({ length: prefs.alarmCount }, (_, i) => {
                         const d = new Date();
                         d.setHours(7, 30 + i * prefs.alarmGap, 0, 0);
@@ -646,13 +698,13 @@ export default function App() {
 
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
               <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-                Parameters
+                {t.sleepSettings}
               </div>
 
               <div className="flex flex-col gap-2 border-b border-white/[0.06] py-3">
                 <div className="flex justify-between text-[13px]">
-                  <span>Fall-asleep time</span>
-                  <strong>{prefs.latency} min</strong>
+                  <span>{t.fallAsleepTime}</span>
+                  <strong>{t.minShort(prefs.latency)}</strong>
                 </div>
                 <input
                   type="range"
@@ -666,8 +718,8 @@ export default function App() {
 
               <div className="flex flex-col gap-2 border-b border-white/[0.06] py-3">
                 <div className="flex justify-between text-[13px]">
-                  <span>Cycle length</span>
-                  <strong>{prefs.cycleLen} min</strong>
+                  <span>{t.cycleLength}</span>
+                  <strong>{t.minShort(prefs.cycleLen)}</strong>
                 </div>
                 <input
                   type="range"
@@ -680,20 +732,20 @@ export default function App() {
               </div>
 
               <div className="flex flex-col gap-2 border-b border-white/[0.06] py-3">
-                <span className="text-[13px]">Alarm tone</span>
+                <span className="text-[13px]">{t.alarmTone}</span>
                 <select
                   value={prefs.tone}
                   onChange={(e) => setPrefs((p) => ({ ...p, tone: e.target.value as AlarmTone }))}
                   className="w-full rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-2 text-[13px] text-white outline-none"
                 >
-                  <option value="chimes">Chimes</option>
-                  <option value="pulse">Pulse</option>
-                  <option value="radar">Radar</option>
+                  <option value="chimes">{t.toneChimes}</option>
+                  <option value="pulse">{t.tonePulse}</option>
+                  <option value="radar">{t.toneRadar}</option>
                 </select>
               </div>
 
               <div className="flex items-center justify-between border-b border-white/[0.06] py-3 text-[13px]">
-                <span>Gradual 25s fade-in</span>
+                <span>{t.gradualFade}</span>
                 <button
                   type="button"
                   role="switch"
@@ -718,7 +770,7 @@ export default function App() {
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
-                  Test Alarm Sound
+                  {t.testSound}
                 </button>
               </div>
             </div>
@@ -726,18 +778,18 @@ export default function App() {
             <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-                  History
+                  {t.history}
                 </span>
                 <button
                   type="button"
                   onClick={() => setHistory([])}
                   className="rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#f3f4f8]"
                 >
-                  Clear
+                  {t.clear}
                 </button>
               </div>
               {history.length === 0 ? (
-                <div className="text-xs text-[#84899e]">No sessions recorded.</div>
+                <div className="text-xs text-[#84899e]">{t.noHistory}</div>
               ) : (
                 <div className="divide-y divide-white/[0.06]">
                   {history.map((h, i) => (
@@ -755,11 +807,11 @@ export default function App() {
         )}
       </div>
 
-      <nav className="fixed bottom-[calc(12px+env(safe-area-inset-bottom))] left-1/2 z-20 grid w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 grid-cols-3 gap-1 rounded-[18px] border border-white/12 bg-[#0f1018]/90 p-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.6)] backdrop-blur-xl">
+      <nav className="fixed bottom-[calc(10px+env(safe-area-inset-bottom))] left-1/2 z-20 grid w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 grid-cols-3 gap-1 rounded-[18px] border border-white/12 bg-[#0f1018]/90 p-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.6)] backdrop-blur-xl">
         {[
-          { id: 'sleep' as const, label: 'Sleep Now', Icon: Moon },
-          { id: 'plan' as const, label: 'Bedtime', Icon: Clock },
-          { id: 'settings' as const, label: 'Settings', Icon: Settings }
+          { id: 'sleep' as const, label: t.navSleep, Icon: Moon },
+          { id: 'plan' as const, label: t.navBedtime, Icon: Clock },
+          { id: 'settings' as const, label: t.navSettings, Icon: Settings }
         ].map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -777,11 +829,12 @@ export default function App() {
 
       {armedTargetMs !== null && !isRinging && (
         <NightstandView
+          t={t}
           nowText={nowText}
           alarmText={armedLabel}
           cycleText={armedCycleText}
           remainingMins={remainingMins}
-          wakeLockStatus={wakeLockStatus}
+          wakeLockStatus={wakeLockStatus || t.bgAudio}
           noiseOn={noiseOn}
           onToggleNoise={() => setNoiseOn(soundEngine.toggleBrownNoise())}
           onShift10={shiftArmed10}
@@ -791,6 +844,7 @@ export default function App() {
 
       {isRinging && (
         <RingingOverlay
+          t={t}
           nowText={nowText}
           subtitle={ringSubtitle}
           onSnooze={handleSnooze}
