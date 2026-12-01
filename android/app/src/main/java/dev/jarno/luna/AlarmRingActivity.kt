@@ -16,6 +16,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -103,33 +104,31 @@ class AlarmRingActivity : AppCompatActivity() {
             )
         }
 
-        // Top glass pill
-        val pill = TextView(this).apply {
-            text = if (total > 1) "luna  ·  alarm $idx of $total" else "luna  ·  $cycles cycles"
-            textSize = 12f
-            letterSpacing = 0.08f
-            setTextColor(Color.parseColor("#e8daf7"))
-            setPadding(dp(16), dp(7), dp(16), dp(7))
+        // Top frosted circular logo emblem
+        val logoBadge = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
             background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#18ffffff"))
-                cornerRadius = dp(99).toFloat()
-                setStroke(dp(1), Color.parseColor("#2effffff"))
+                setStroke(dp(1), Color.parseColor("#30ffffff"))
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+            addView(
+                ImageView(this@AlarmRingActivity).apply {
+                    setImageResource(R.drawable.ic_moon)
+                    layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+                }
             )
         }
 
         // Giant ultra-clean clock
         val clockTv = TextView(this).apply {
             text = timeStr
-            textSize = 86f
+            textSize = 88f
             typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
             letterSpacing = -0.03f
             setTextColor(Color.parseColor("#f7f8fc"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(36), 0, dp(6))
+            setPadding(0, dp(32), 0, dp(6))
         }
 
         val dateTv = TextView(this).apply {
@@ -140,11 +139,22 @@ class AlarmRingActivity : AppCompatActivity() {
         }
 
         val cycleSub = TextView(this).apply {
-            text = "$cycles sleep cycles complete"
+            text = if (total > 1) "$cycles cycles  ·  $idx / $total" else "$cycles sleep cycles"
             textSize = 12f
-            setTextColor(Color.parseColor("#c8a2e8"))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
+            letterSpacing = 0.04f
+            setTextColor(Color.parseColor("#d8bdf2"))
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#14c8a2e8"))
+                cornerRadius = dp(99).toFloat()
+                setStroke(dp(1), Color.parseColor("#26c8a2e8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(14)
+            }
         }
 
         val spacer = View(this).apply {
@@ -180,7 +190,7 @@ class AlarmRingActivity : AppCompatActivity() {
             finish()
         }
 
-        content.addView(pill)
+        content.addView(logoBadge)
         content.addView(clockTv)
         content.addView(dateTv)
         content.addView(cycleSub)
