@@ -201,20 +201,32 @@ export default function App() {
     hapticTap();
     const label = selectedOption.cycles ? `luna (${t.cycleCount(selectedOption.cycles)})` : `luna (${t.modeNap})`;
     const count = sleepMode === 'nap' ? 1 : prefs.alarmCount;
-    const res = setClockAlarms(selectedOption.wakeMs, label, count, prefs.alarmGap);
+    const deadlineCapMs =
+      sleepMode === 'sleep' && prefs.deadlineOn && selectedOption.smart
+        ? nextOccurrenceMs(Date.now(), prefs.deadline, 15)
+        : undefined;
+    const res = setClockAlarms(selectedOption.wakeMs, label, count, prefs.alarmGap, deadlineCapMs);
     if (sleepMode === 'sleep') recordSession(selectedOption.wakeMs, selectedOption.label, selectedOption.mins);
     if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (count > 1) showToast(`${count} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    else if (res.times.length > 1) showToast(`${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
     else showToast(t.toastOpeningClock(res.times[0]));
   };
 
   const handleSetClockForPlan = () => {
     hapticTap();
-    const wakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
-    const res = setClockAlarms(wakeMs, `luna (${t.cycleCount(activeBedtime.cycles)})`, prefs.alarmCount, prefs.alarmGap);
-    recordSession(wakeMs, activeBedtime.label, activeBedtime.mins);
+    const finalWakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
+    const spanMins = Math.max(0, prefs.alarmCount - 1) * prefs.alarmGap;
+    const firstAlarmMs = finalWakeMs - spanMins * 60000;
+    const res = setClockAlarms(
+      firstAlarmMs,
+      `luna (${t.cycleCount(activeBedtime.cycles)})`,
+      prefs.alarmCount,
+      prefs.alarmGap,
+      finalWakeMs
+    );
+    recordSession(finalWakeMs, activeBedtime.label, activeBedtime.mins);
     if (!res.native) showToast(t.toastCopiedApk(res.times[0]));
-    else if (prefs.alarmCount > 1) showToast(`${prefs.alarmCount} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+    else if (res.times.length > 1) showToast(`${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
     else showToast(t.toastOpeningClock(res.times[0]));
   };
 

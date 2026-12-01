@@ -191,11 +191,14 @@ export function computeNapOptions(nowMs: number, prefs: SleepPrefs, t: Strings):
 }
 
 export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPrefs, t: Strings): BedtimeOption[] {
-  const wakeMs = nextOccurrenceMs(nowMs, wakeTime, 30);
+  const finalWakeMs = nextOccurrenceMs(nowMs, wakeTime, 30);
+  // Shift first alarm earlier by backup span so cycle ends on alarm #1 and final backup lands right on wakeTime
+  const backupSpanMins = Math.max(0, prefs.alarmCount - 1) * prefs.alarmGap;
+  const firstAlarmMs = finalWakeMs - backupSpanMins * 60000;
 
   return [6, 5, 4, 3].map((cycles) => {
     const mins = cycles * prefs.cycleLen;
-    const bedMs = wakeMs - (mins + prefs.latency) * 60000;
+    const bedMs = firstAlarmMs - (mins + prefs.latency) * 60000;
     const diffMins = Math.round((bedMs - nowMs) / 60000);
     const passed = diffMins < -5;
 
@@ -208,7 +211,7 @@ export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPre
       cycles,
       mins,
       bedMs,
-      wakeMs,
+      wakeMs: firstAlarmMs,
       time: fmtHM(new Date(bedMs)),
       label: `${t.cycleCount(cycles)} · ${fmtDur(mins)}`,
       tag,
@@ -319,35 +322,62 @@ export function isNativeAndroid(): boolean {
   return typeof window !== 'undefined' && typeof window.LunaAndroid?.setAlarm === 'function';
 }
 
+export function buildAlarmTimestamps(
+  baseWakeMs: number,
+  count = 1,
+  gapMins = 3,
+  maxWakeMs?: number
+): number[] {
+  const total = Math.max(1, Math.min(10, count));
+  if (total === 1) return [maxWakeMs ? Math.min(baseWakeMs, maxWakeMs) : baseWakeMs];
+
+  const desiredEnd = baseWakeMs + (total - 1) * gapMins * 60000;
+  // If no deadline or full backup span already fits before deadline, keep exact spacing starting at cycle end
+  if (!maxWakeMs || desiredEnd <= maxWakeMs) {
+    return Array.from({ length: total }, (_, i) => baseWakeMs + i * gapMins * 60000);
+  }
+
+  // Otherwise cap the last alarm at maxWakeMs while keeping alarm #1 as close to cycle end as possible
+  const startMs = Math.min(baseWakeMs, maxWakeMs - (total - 1) * 60000);
+  const availSpan = Math.max(0, maxWakeMs - startMs);
+  const seen = new Set<string>();
+  const result: number[] = [];
+  for (let i = 0; i < total; i++) {
+    const ms = Math.round((startMs + (availSpan * i) / (total - 1)) / 60000) * 60000;
+    const hm = fmtHM(new Date(ms));
+    if (!seen.has(hm)) {
+      seen.add(hm);
+      result.push(ms);
+    }
+  }
+  return result;
+}
+
 export function setClockAlarms(
   baseWakeMs: number,
   baseLabel: string,
   count = 1,
   gapMins = 3,
-  onProgress?: (current: number, total: number, hm: string) => void
+  maxWakeMs?: number
 ): { times: string[]; native: boolean } {
-  const total = Math.max(1, Math.min(10, count));
-  const times: string[] = [];
-  for (let i = 0; i < total; i++) {
-    times.push(fmtHM(new Date(baseWakeMs + i * gapMins * 60000)));
-  }
+  const timestamps = buildAlarmTimestamps(baseWakeMs, count, gapMins, maxWakeMs);
+  const total = timestamps.length;
+  const times = timestamps.map((ms) => fmtHM(new Date(ms)));
   navigator.clipboard?.writeText(times.join(', ')).catch(() => {});
 
   if (!window.LunaAndroid?.setAlarm) {
     return { times, native: false };
   }
 
-  for (let i = 0; i < total; i++) {
-    const targetMs = baseWakeMs + i * gapMins * 60000;
+  timestamps.forEach((targetMs, i) => {
     const d = new Date(targetMs);
     const label = total > 1 ? `${baseLabel} (${i + 1}/${total})` : baseLabel;
     const skipUi = i < total - 1;
 
     window.setTimeout(() => {
       window.LunaAndroid?.setAlarm(d.getHours(), d.getMinutes(), label, skipUi);
-      onProgress?.(i + 1, total, fmtHM(d));
     }, i * 450);
-  }
+  });
 
   return { times, native: true };
 }
