@@ -355,10 +355,6 @@ export default function App() {
               setRingSubtitle(t.soundPreview);
               soundEngine.startAlarm(prefs.tone, false);
             }}
-            onTestNotification={() => {
-              window.LunaAndroid?.testReminderNotification?.();
-              showToast('Sent test notification');
-            }}
             onClearHistory={() => setHistory([])}
             onDownloadApk={openApkDownload}
           />

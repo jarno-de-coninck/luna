@@ -1,4 +1,5 @@
-import { Bell, Globe, Volume2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { AlarmClock, ChevronDown, Clock, History, Moon, Play, Shield } from 'lucide-react';
 import { Toggle } from './Toggle';
 import { LANG_NAMES, type LangSetting, type Strings } from '../lib/i18n';
 import {
@@ -26,9 +27,50 @@ interface Props {
   apkUpdate: ApkUpdateInfo | null;
   onPatchPrefs: (patch: Partial<SleepPrefs>) => void;
   onTestAlarm: () => void;
-  onTestNotification: () => void;
   onClearHistory: () => void;
   onDownloadApk: () => void;
+}
+
+type SectionKey = 'alarms' | 'guard' | 'nightstand' | 'sleep' | 'history';
+
+function Section({
+  icon,
+  title,
+  summary,
+  open,
+  onToggle,
+  children
+}: {
+  icon: ReactNode;
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="overflow-hidden rounded-[18px] border border-white/10 bg-[#14151e]/75 backdrop-blur-xl">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-2 px-3.5 py-3.5 text-left active:bg-white/[0.04]"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-[#c8a2e8]">{icon}</span>
+          <span className="text-[13px] font-semibold text-[#f3f4f8]">{title}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-[11px] text-[#84899e]">{summary}</span>
+          <ChevronDown
+            className={`h-4 w-4 text-[#84899e] transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          />
+        </div>
+      </button>
+      {open && (
+        <div className="animate-tab border-t border-white/[0.06] px-3.5 pb-3.5 pt-2.5">{children}</div>
+      )}
+    </div>
+  );
 }
 
 export function SettingsTab({
@@ -40,88 +82,185 @@ export function SettingsTab({
   apkUpdate,
   onPatchPrefs,
   onTestAlarm,
-  onTestNotification,
   onClearHistory,
   onDownloadApk
 }: Props) {
+  const [openKey, setOpenKey] = useState<SectionKey | null>('alarms');
+  const toggleSection = (key: SectionKey) => setOpenKey((cur) => (cur === key ? null : key));
+
   const recentChart = history.slice(0, 7).reverse();
   const avgSleepMins = recentChart.length
     ? Math.round(recentChart.reduce((acc, s) => acc + (s.mins || 450), 0) / recentChart.length)
     : 0;
 
   return (
-    <main className="animate-tab flex flex-col gap-3">
-      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[13px] font-medium">
-            <Globe className="h-4 w-4 text-[#c8a2e8]" />
-            <span>{t.language}</span>
+    <main className="animate-tab flex flex-col gap-2.5">
+      {/* 1. Alarms */}
+      <Section
+        icon={<AlarmClock className="h-4 w-4" />}
+        title={t.heavySleeper}
+        summary={prefs.alarmCount === 1 ? '1x' : `${prefs.alarmCount}x · ${prefs.alarmGap}m`}
+        open={openKey === 'alarms'}
+        onToggle={() => toggleSection('alarms')}
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex justify-between text-xs">
+              <span className="text-[#84899e]">{t.alarmsToSet}</span>
+              <strong className="text-white tabular-nums">{prefs.alarmCount}x</strong>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={10}
+              value={prefs.alarmCount}
+              onChange={(e) => onPatchPrefs({ alarmCount: Number(e.target.value) })}
+              className="w-full accent-[#c8a2e8]"
+            />
           </div>
-          <select
-            value={prefs.lang}
-            onChange={(e) => onPatchPrefs({ lang: e.target.value as LangSetting })}
-            className="rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-1.5 text-[13px] text-white outline-none"
-          >
-            {(Object.keys(LANG_NAMES) as LangSetting[]).map((code) => (
-              <option key={code} value={code}>
-                {LANG_NAMES[code]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
 
-      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-            OLED Nightstand
-          </span>
-          <span className="text-[11px] font-medium text-[#c8a2e8] capitalize">{prefs.nightOledStyle}</span>
+          {prefs.alarmCount > 1 && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#84899e]">{t.spacing}</span>
+                  <strong className="text-white tabular-nums">{t.minShort(prefs.alarmGap)}</strong>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={15}
+                  value={prefs.alarmGap}
+                  onChange={(e) => onPatchPrefs({ alarmGap: Number(e.target.value) })}
+                  className="w-full accent-[#c8a2e8]"
+                />
+              </div>
+              <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[11px] text-[#9ea3b8] tabular-nums">
+                {Array.from({ length: Math.min(prefs.alarmCount, 6) }, (_, i) => {
+                  const d = new Date();
+                  d.setHours(7, 30 + i * prefs.alarmGap, 0, 0);
+                  return fmtHM(d);
+                }).join(', ')}
+                {prefs.alarmCount > 6 ? `, +${prefs.alarmCount - 6}` : ''}
+              </div>
+            </>
+          )}
         </div>
+      </Section>
 
-        <div className="mt-2.5 flex items-center justify-between border-b border-white/[0.06] pb-3 text-[13px]">
-          <div className="pr-2">
-            <div>Silence notifications (calls ring)</div>
-            <div className="text-[11px] text-[#84899e]">Turns on calls-only DND during Nightstand</div>
-            {nativeApp && prefs.nightSilenceNotifs && nightPerms && !nightPerms.dnd && (
-              <button
-                type="button"
-                onClick={() => window.LunaAndroid?.openDndSettings?.()}
-                className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
-              >
-                Allow DND access
-              </button>
-            )}
+      {/* 2. Auto-Guard */}
+      <Section
+        icon={<Shield className="h-4 w-4" />}
+        title="Auto-Guard"
+        summary={prefs.guardEnabled ? `${prefs.guardStartTime} · ${fmtDur(prefs.guardIdleMins)}` : 'Off'}
+        open={openKey === 'guard'}
+        onToggle={() => toggleSection('guard')}
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between text-[13px]">
+            <div>
+              <div>Auto-set if forgotten</div>
+              <div className="text-[11px] text-[#84899e]">On charger + screen off</div>
+            </div>
+            <Toggle
+              checked={prefs.guardEnabled}
+              onChange={() => onPatchPrefs({ guardEnabled: !prefs.guardEnabled })}
+            />
           </div>
-          <Toggle
-            checked={prefs.nightSilenceNotifs}
-            onChange={() => onPatchPrefs({ nightSilenceNotifs: !prefs.nightSilenceNotifs })}
-          />
-        </div>
 
-        <div className="flex items-center justify-between border-b border-white/[0.06] py-3 text-[13px]">
-          <div className="pr-2">
-            <div>Show silent notifications on OLED</div>
-            <div className="text-[11px] text-[#84899e]">Minimal dim pills beneath the clock</div>
-            {nativeApp && prefs.nightShowNotifs && nightPerms && !nightPerms.notifAccess && (
-              <button
-                type="button"
-                onClick={() => window.LunaAndroid?.openNotifAccessSettings?.()}
-                className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
-              >
-                Allow notification access
-              </button>
-            )}
+          <div className="flex items-center justify-between text-[13px]">
+            <div>
+              <div>Bedtime reminder</div>
+              <div className="text-[11px] text-[#84899e]">Silent ping if no alarm set</div>
+            </div>
+            <Toggle
+              checked={prefs.reminderEnabled}
+              onChange={() => onPatchPrefs({ reminderEnabled: !prefs.reminderEnabled })}
+            />
           </div>
-          <Toggle
-            checked={prefs.nightShowNotifs}
-            onChange={() => onPatchPrefs({ nightShowNotifs: !prefs.nightShowNotifs })}
-          />
-        </div>
 
-        <div className="mt-3 flex flex-col gap-2">
-          <span className="text-xs text-[#84899e]">Default OLED display</span>
-          <div className="grid grid-cols-4 gap-1.5">
+          {(prefs.guardEnabled || prefs.reminderEnabled) && (
+            <div className="flex items-center justify-between border-t border-white/[0.06] pt-3 text-[13px]">
+              <span className="text-[#84899e]">Start checking after</span>
+              <input
+                type="time"
+                value={prefs.guardStartTime || '23:00'}
+                onChange={(e) => onPatchPrefs({ guardStartTime: e.target.value || '23:00' })}
+                className="rounded-[10px] border border-white/10 bg-white/[0.07] px-2.5 py-1 text-sm font-semibold text-white outline-none focus:border-[#c8a2e8]"
+              />
+            </div>
+          )}
+
+          {prefs.guardEnabled && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="text-[#84899e]">Screen-off wait</span>
+                <strong className="text-white tabular-nums">{fmtDur(prefs.guardIdleMins)}</strong>
+              </div>
+              <input
+                type="range"
+                min={15}
+                max={240}
+                step={15}
+                value={prefs.guardIdleMins}
+                onChange={(e) => onPatchPrefs({ guardIdleMins: Number(e.target.value) })}
+                className="w-full accent-[#c8a2e8]"
+              />
+            </div>
+          )}
+        </div>
+      </Section>
+
+      {/* 3. OLED Nightstand */}
+      <Section
+        icon={<Moon className="h-4 w-4" />}
+        title="OLED Nightstand"
+        summary={prefs.nightOledStyle}
+        open={openKey === 'nightstand'}
+        onToggle={() => toggleSection('nightstand')}
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between text-[13px]">
+            <div className="pr-2">
+              <div>Silence notifications</div>
+              <div className="text-[11px] text-[#84899e]">Calls &amp; alarms still ring</div>
+              {nativeApp && prefs.nightSilenceNotifs && nightPerms && !nightPerms.dnd && (
+                <button
+                  type="button"
+                  onClick={() => window.LunaAndroid?.openDndSettings?.()}
+                  className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
+                >
+                  Allow DND access
+                </button>
+              )}
+            </div>
+            <Toggle
+              checked={prefs.nightSilenceNotifs}
+              onChange={() => onPatchPrefs({ nightSilenceNotifs: !prefs.nightSilenceNotifs })}
+            />
+          </div>
+
+          <div className="flex items-center justify-between text-[13px]">
+            <div className="pr-2">
+              <div>Show notifications on OLED</div>
+              <div className="text-[11px] text-[#84899e]">Dim pills beneath clock</div>
+              {nativeApp && prefs.nightShowNotifs && nightPerms && !nightPerms.notifAccess && (
+                <button
+                  type="button"
+                  onClick={() => window.LunaAndroid?.openNotifAccessSettings?.()}
+                  className="mt-1.5 rounded-lg border border-[#dcc8f5]/45 bg-[#c8a2e8]/18 px-2 py-0.5 text-[11px] font-semibold text-white"
+                >
+                  Allow notification access
+                </button>
+              )}
+            </div>
+            <Toggle
+              checked={prefs.nightShowNotifs}
+              onChange={() => onPatchPrefs({ nightShowNotifs: !prefs.nightShowNotifs })}
+            />
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 border-t border-white/[0.06] pt-3">
             {(
               [
                 { id: 'soft', label: 'Soft' },
@@ -144,255 +283,93 @@ export function SettingsTab({
               </button>
             ))}
           </div>
-        </div>
-      </div>
 
-      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-            Auto-Guard &amp; Notifications
-          </span>
-          <span className="text-[11px] font-medium text-[#c8a2e8]">
-            {prefs.guardEnabled ? `After ${prefs.guardStartHour}:00` : 'Off'}
-          </span>
+          <div className="flex items-center gap-2 border-t border-white/[0.06] pt-3">
+            <select
+              value={prefs.tone}
+              onChange={(e) => onPatchPrefs({ tone: e.target.value as AlarmTone })}
+              className="flex-1 rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-2 text-xs text-white outline-none"
+            >
+              <option value="chimes">{t.toneChimes}</option>
+              <option value="pulse">{t.tonePulse}</option>
+              <option value="radar">{t.toneRadar}</option>
+            </select>
+            <button
+              type="button"
+              onClick={onTestAlarm}
+              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] border border-white/10 bg-white/[0.06] text-white active:bg-white/15"
+              aria-label={t.testSound}
+            >
+              <Play className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
+      </Section>
 
-        <div className="mt-2.5 flex items-center justify-between border-b border-white/[0.06] pb-3 text-[13px]">
-          <div>
-            <div>Auto-set if forgotten</div>
-            <div className="text-[11px] text-[#84899e]">
-              On charger + screen off after {prefs.guardStartHour}:00
+      {/* 4. Sleep & Language */}
+      <Section
+        icon={<Clock className="h-4 w-4" />}
+        title={t.sleepSettings}
+        summary={`${prefs.cycleLen}m · +${prefs.latency}m`}
+        open={openKey === 'sleep'}
+        onToggle={() => toggleSection('sleep')}
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex justify-between text-xs">
+              <span className="text-[#84899e]">{t.fallAsleepTime}</span>
+              <strong className="text-white tabular-nums">{t.minShort(prefs.latency)}</strong>
             </div>
+            <input
+              type="range"
+              min={0}
+              max={45}
+              value={prefs.latency}
+              onChange={(e) => onPatchPrefs({ latency: Number(e.target.value) })}
+              className="w-full accent-[#c8a2e8]"
+            />
           </div>
-          <Toggle checked={prefs.guardEnabled} onChange={() => onPatchPrefs({ guardEnabled: !prefs.guardEnabled })} />
-        </div>
 
-        <div className="flex items-center justify-between border-b border-white/[0.06] py-3 text-[13px]">
-          <div>
-            <div>Bedtime reminder notification</div>
-            <div className="text-[11px] text-[#84899e]">Silent ping at {prefs.guardStartHour}:00 if unarmed</div>
-          </div>
-          <Toggle
-            checked={prefs.reminderEnabled}
-            onChange={() => onPatchPrefs({ reminderEnabled: !prefs.reminderEnabled })}
-          />
-        </div>
-
-        {prefs.guardEnabled && (
-          <>
-            <div className="mt-3 flex flex-col gap-2">
-              <span className="text-xs text-[#84899e]">Start checking after</span>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[20, 21, 22, 23].map((hr) => (
-                  <button
-                    key={hr}
-                    type="button"
-                    onClick={() => onPatchPrefs({ guardStartHour: hr })}
-                    className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
-                      prefs.guardStartHour === hr
-                        ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
-                        : 'border-white/10 bg-white/[0.04] text-[#84899e]'
-                    }`}
-                  >
-                    {hr}:00
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex justify-between text-xs">
+              <span className="text-[#84899e]">{t.cycleLength}</span>
+              <strong className="text-white tabular-nums">{t.minShort(prefs.cycleLen)}</strong>
             </div>
+            <input
+              type="range"
+              min={75}
+              max={105}
+              value={prefs.cycleLen}
+              onChange={(e) => onPatchPrefs({ cycleLen: Number(e.target.value) })}
+              className="w-full accent-[#c8a2e8]"
+            />
+          </div>
 
-            <div className="mt-3 flex flex-col gap-2">
-              <span className="text-xs text-[#84899e]">Screen-off wait before auto-alarm</span>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[
-                  { m: 30, l: '30m' },
-                  { m: 60, l: '1h' },
-                  { m: 120, l: '2h' },
-                  { m: 180, l: '3h' },
-                  { m: 240, l: '4h' }
-                ].map(({ m, l }) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => onPatchPrefs({ guardIdleMins: m })}
-                    className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
-                      prefs.guardIdleMins === m
-                        ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
-                        : 'border-white/10 bg-white/[0.04] text-[#84899e]'
-                    }`}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11px] text-[#84899e]">
-                Cycles count from when your screen first turned off on the charger.
-              </p>
-            </div>
-          </>
-        )}
-
-        {nativeApp && (
-          <button
-            type="button"
-            onClick={onTestNotification}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
-          >
-            <Bell className="h-3.5 w-3.5" />
-            Test Notification
-          </button>
-        )}
-      </div>
-
-      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-            {t.heavySleeper}
-          </span>
-          <span className="text-[11px] font-medium text-[#c8a2e8]">
-            {prefs.alarmCount === 1
-              ? t.singleAlarm
-              : t.multiAlarmSummary(prefs.alarmCount, prefs.alarmGap)}
-          </span>
-        </div>
-
-        <div className="mt-3 flex flex-col gap-2">
-          <span className="text-xs text-[#84899e]">{t.alarmsToSet}</span>
-          <div className="grid grid-cols-5 gap-1.5">
-            {[1, 2, 3, 5, 7].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => onPatchPrefs({ alarmCount: n })}
-                className={`rounded-xl border py-2 text-xs font-semibold transition ${
-                  prefs.alarmCount === n
-                    ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
-                    : 'border-white/10 bg-white/[0.04] text-[#84899e]'
-                }`}
-              >
-                {n}x
-              </button>
-            ))}
+          <div className="flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs">
+            <span className="text-[#84899e]">{t.language}</span>
+            <select
+              value={prefs.lang}
+              onChange={(e) => onPatchPrefs({ lang: e.target.value as LangSetting })}
+              className="rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-1.5 text-xs text-white outline-none"
+            >
+              {(Object.keys(LANG_NAMES) as LangSetting[]).map((code) => (
+                <option key={code} value={code}>
+                  {LANG_NAMES[code]}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
+      </Section>
 
-        {prefs.alarmCount > 1 && (
-          <>
-            <div className="mt-3 flex flex-col gap-2">
-              <span className="text-xs text-[#84899e]">{t.spacing}</span>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[2, 3, 5, 10].map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => onPatchPrefs({ alarmGap: g })}
-                    className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
-                      prefs.alarmGap === g
-                        ? 'border-[#dcc8f5]/75 bg-[#c8a2e8]/25 text-white'
-                        : 'border-white/10 bg-white/[0.04] text-[#84899e]'
-                    }`}
-                  >
-                    {t.minShort(g)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mt-3 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2 text-[11px] text-[#9ea3b8]">
-              {t.preview}:{' '}
-              <span className="tabular-nums text-slate-200">
-                {Array.from({ length: prefs.alarmCount }, (_, i) => {
-                  const d = new Date();
-                  d.setHours(7, 30 + i * prefs.alarmGap, 0, 0);
-                  return fmtHM(d);
-                }).join(', ')}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
-        <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-          {t.sleepSettings}
-        </div>
-
-        <div className="flex flex-col gap-2 border-b border-white/[0.06] py-3">
-          <div className="flex justify-between text-[13px]">
-            <span>{t.fallAsleepTime}</span>
-            <strong>{t.minShort(prefs.latency)}</strong>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={45}
-            value={prefs.latency}
-            onChange={(e) => onPatchPrefs({ latency: Number(e.target.value) })}
-            className="w-full accent-[#c8a2e8]"
-          />
-        </div>
-
-        <div className="flex flex-col gap-2 border-b border-white/[0.06] py-3">
-          <div className="flex justify-between text-[13px]">
-            <span>{t.cycleLength}</span>
-            <strong>{t.minShort(prefs.cycleLen)}</strong>
-          </div>
-          <input
-            type="range"
-            min={80}
-            max={105}
-            value={prefs.cycleLen}
-            onChange={(e) => onPatchPrefs({ cycleLen: Number(e.target.value) })}
-            className="w-full accent-[#c8a2e8]"
-          />
-        </div>
-
-        <div className="flex flex-col gap-2 border-b border-white/[0.06] py-3">
-          <span className="text-[13px]">{t.alarmTone}</span>
-          <select
-            value={prefs.tone}
-            onChange={(e) => onPatchPrefs({ tone: e.target.value as AlarmTone })}
-            className="w-full rounded-[10px] border border-white/10 bg-[#12131c] px-2.5 py-2 text-[13px] text-white outline-none"
-          >
-            <option value="chimes">{t.toneChimes}</option>
-            <option value="pulse">{t.tonePulse}</option>
-            <option value="radar">{t.toneRadar}</option>
-          </select>
-        </div>
-
-        <div className="flex items-center justify-between border-b border-white/[0.06] py-3 text-[13px]">
-          <span>{t.gradualFade}</span>
-          <Toggle checked={prefs.ramp} onChange={() => onPatchPrefs({ ramp: !prefs.ramp })} />
-        </div>
-
-        <div className="pt-3">
-          <button
-            type="button"
-            onClick={onTestAlarm}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.055] py-2.5 text-xs font-medium text-[#f3f4f8] active:bg-white/12"
-          >
-            <Volume2 className="h-3.5 w-3.5" />
-            {t.testSound}
-          </button>
-        </div>
-      </div>
-
-      <div className="rounded-[18px] border border-white/10 bg-[#14151e]/75 p-3.5 backdrop-blur-xl">
-        <div className="mb-2 flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#84899e]">
-              {t.history}
-            </span>
-            {avgSleepMins > 0 && (
-              <span className="ml-2 text-[11px] text-[#c8a2e8]">avg {fmtDur(avgSleepMins)}</span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClearHistory}
-            className="rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#f3f4f8]"
-          >
-            {t.clear}
-          </button>
-        </div>
+      {/* 5. History */}
+      <Section
+        icon={<History className="h-4 w-4" />}
+        title={t.history}
+        summary={avgSleepMins > 0 ? `avg ${fmtDur(avgSleepMins)}` : `${history.length}`}
+        open={openKey === 'history'}
+        onToggle={() => toggleSection('history')}
+      >
         {history.length === 0 ? (
           <div className="text-xs text-[#84899e]">{t.noHistory}</div>
         ) : (
@@ -415,31 +392,38 @@ export function SettingsTab({
             </div>
             <div className="divide-y divide-white/[0.06]">
               {history.map((h, i) => (
-                <div key={i} className="flex justify-between py-2 text-xs text-[#84899e]">
+                <div key={i} className="flex justify-between py-1.5 text-xs text-[#84899e]">
                   <span>
                     {h.date} &middot; {h.info}
                   </span>
-                  <strong className="text-[#f3f4f8]">{h.wake}</strong>
+                  <strong className="text-[#f3f4f8] tabular-nums">{h.wake}</strong>
                 </div>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={onClearHistory}
+              className="mt-2.5 w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 text-xs text-[#84899e] active:bg-white/10"
+            >
+              {t.clear}
+            </button>
           </>
         )}
-      </div>
+      </Section>
 
       {apkUpdate && (
-        <div className="flex items-center justify-between rounded-[16px] border border-white/10 bg-[#14151e]/60 px-3.5 py-2.5 text-xs text-[#84899e]">
-          <span>luna APK v{apkUpdate.current}</span>
+        <div className="flex items-center justify-between px-1 pt-1 text-[11px] text-[#84899e]">
+          <span>luna v{apkUpdate.current}</span>
           {apkUpdate.hasUpdate ? (
             <button
               type="button"
               onClick={onDownloadApk}
-              className="rounded-lg border border-[#dcc8f5]/50 bg-[#c8a2e8]/20 px-2.5 py-1 text-[11px] font-semibold text-white"
+              className="font-semibold text-[#dcc8f5]"
             >
               Update to v{apkUpdate.latest}
             </button>
           ) : (
-            <span className="text-emerald-300/80">Up to date</span>
+            <span>Up to date</span>
           )}
         </div>
       )}

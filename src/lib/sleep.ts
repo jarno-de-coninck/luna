@@ -27,7 +27,7 @@ export interface SleepPrefs {
   alarmGap: number;
   guardEnabled: boolean;
   reminderEnabled: boolean;
-  guardStartHour: number;
+  guardStartTime: string;
   guardIdleMins: number;
   nightSilenceNotifs: boolean;
   nightShowNotifs: boolean;
@@ -91,7 +91,7 @@ export function getDefaultPrefs(): SleepPrefs {
     alarmGap: 3,
     guardEnabled: true,
     reminderEnabled: true,
-    guardStartHour: 23,
+    guardStartTime: '23:00',
     guardIdleMins: 60,
     nightSilenceNotifs: true,
     nightShowNotifs: true,
@@ -288,11 +288,13 @@ export async function checkApkUpdate(): Promise<{ current: string; latest: strin
 
 export function syncNativeGuard(prefs: SleepPrefs): void {
   if (!window.LunaAndroid?.syncGuardConfig) return;
+  const [sh, sm] = (prefs.guardStartTime || '23:00').split(':').map(Number);
   window.LunaAndroid.syncGuardConfig(
     JSON.stringify({
       guardEnabled: prefs.guardEnabled,
       reminderEnabled: prefs.reminderEnabled,
-      startHour: prefs.guardStartHour,
+      startHour: Number.isFinite(sh) ? sh : 23,
+      startMin: Number.isFinite(sm) ? sm : 0,
       idleMins: prefs.guardIdleMins,
       latency: prefs.latency,
       cycleLen: prefs.cycleLen,
@@ -324,7 +326,7 @@ export function setClockAlarms(
   gapMins = 3,
   onProgress?: (current: number, total: number, hm: string) => void
 ): { times: string[]; native: boolean } {
-  const total = Math.max(1, Math.min(7, count));
+  const total = Math.max(1, Math.min(10, count));
   const times: string[] = [];
   for (let i = 0; i < total; i++) {
     times.push(fmtHM(new Date(baseWakeMs + i * gapMins * 60000)));
