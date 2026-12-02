@@ -256,6 +256,10 @@ declare global {
       openExternalUrl?: (url: string) => void;
       canInstallUpdates?: () => boolean;
       installApkUpdate?: (url: string) => void;
+      isAlarmRinging?: () => boolean;
+      stopRingingAlarm?: () => void;
+      canUseFullScreenAlarm?: () => boolean;
+      openFullScreenAlarmSettings?: () => void;
       pickAlarmTone?: () => void;
       getAlarmToneTitle?: () => string;
     };

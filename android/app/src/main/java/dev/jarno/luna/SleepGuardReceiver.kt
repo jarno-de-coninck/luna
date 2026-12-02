@@ -22,9 +22,11 @@ class SleepGuardReceiver : BroadcastReceiver() {
         const val ACTION_QUICK_SET_OPTIMAL = "dev.jarno.luna.ACTION_QUICK_SET_OPTIMAL"
         const val ACTION_SKIP_TONIGHT = "dev.jarno.luna.ACTION_SKIP_TONIGHT"
         const val ACTION_TEST_5S = "dev.jarno.luna.ACTION_TEST_5S"
+        const val ACTION_DISMISS_RING = "dev.jarno.luna.ACTION_DISMISS_RING"
+        const val ACTION_SNOOZE_RING = "dev.jarno.luna.ACTION_SNOOZE_RING"
 
         const val CHANNEL_GUARD = "luna_guard_channel"
-        const val CHANNEL_ALARM = "luna_alarm_channel"
+        const val CHANNEL_ALARM = "luna_alarm_channel_v2"
         private const val REQ_GUARD_CHECK = 4001
         private const val REQ_ALARM_BASE = 5000
         private const val NOTIF_REMINDER_ID = 7001
@@ -42,10 +44,12 @@ class SleepGuardReceiver : BroadcastReceiver() {
             }
             if (nm.getNotificationChannel(CHANNEL_ALARM) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ALARM, "Auto Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
-                        description = "Automatic wake-up alarms set when you fall asleep on charger"
+                    NotificationChannel(CHANNEL_ALARM, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "Wake-up alarms"
+                        lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                         setBypassDnd(true)
-                        enableVibration(true)
+                        setSound(null, null)
+                        enableVibration(false)
                     }
                 )
             }
@@ -289,7 +293,30 @@ class SleepGuardReceiver : BroadcastReceiver() {
             }
 
             ACTION_CANCEL_AUTO_ALARM -> {
+                AlarmPlaybackService.stopNow(context, cancelAllFuture = true)
                 cancelAllAutoAlarms(context, clearFlags = true)
+            }
+
+            ACTION_DISMISS_RING -> {
+                val remaining = intent.getIntExtra("remaining", 0)
+                val stopIntent = Intent(context, AlarmPlaybackService::class.java).apply {
+                    action = if (remaining > 0) AlarmPlaybackService.ACTION_STOP_CURRENT else AlarmPlaybackService.ACTION_STOP
+                    putExtra("remaining", remaining)
+                }
+                if (remaining == 0) {
+                    AlarmPlaybackService.stopNow(context, cancelAllFuture = true)
+                } else {
+                    runCatching { context.startService(stopIntent) }.onFailure {
+                        AlarmPlaybackService.stopNow(context, cancelAllFuture = false)
+                    }
+                }
+            }
+
+            ACTION_SNOOZE_RING -> {
+                val cycles = intent.getIntExtra("cycles", 5)
+                AlarmPlaybackService.stopNow(context, cancelAllFuture = false)
+                val triggerMs = System.currentTimeMillis() + 9L * 60_000L
+                scheduleBackupTimestamps(context, listOf(triggerMs), cycles)
             }
 
             ACTION_SKIP_TONIGHT -> {

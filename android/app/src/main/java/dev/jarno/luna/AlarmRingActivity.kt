@@ -189,11 +189,13 @@ class AlarmRingActivity : AppCompatActivity() {
             bottomColor = "#0dffffff",
             strokeColor = "#2bffffff"
         ) {
-            startService(
-                Intent(this, AlarmPlaybackService::class.java)
-                    .setAction(AlarmPlaybackService.ACTION_SNOOZE)
-                    .putExtra("cycles", cycles)
-            )
+            val snoozeIntent = Intent(this, AlarmPlaybackService::class.java)
+                .setAction(AlarmPlaybackService.ACTION_SNOOZE)
+                .putExtra("cycles", cycles)
+            runCatching { startService(snoozeIntent) }.onFailure {
+                AlarmPlaybackService.stopNow(this, cancelAllFuture = false)
+                SleepGuardReceiver.scheduleBackupTimestamps(this, listOf(System.currentTimeMillis() + 9L * 60_000L), cycles)
+            }
             finish()
         }
 
@@ -205,11 +207,12 @@ class AlarmRingActivity : AppCompatActivity() {
         ) {
             if (!isLast) {
                 val action = if (remaining > 0) AlarmPlaybackService.ACTION_STOP_CURRENT else AlarmPlaybackService.ACTION_STOP
-                startService(
-                    Intent(this, AlarmPlaybackService::class.java)
-                        .setAction(action)
-                        .putExtra("remaining", remaining)
-                )
+                val stopIntent = Intent(this, AlarmPlaybackService::class.java)
+                    .setAction(action)
+                    .putExtra("remaining", remaining)
+                runCatching { startService(stopIntent) }.onFailure {
+                    AlarmPlaybackService.stopNow(this, cancelAllFuture = remaining == 0)
+                }
                 finish()
             }
         }
@@ -226,10 +229,14 @@ class AlarmRingActivity : AppCompatActivity() {
                                 val elapsed = System.currentTimeMillis() - startMs
                                 val left = ((holdTotalMs - elapsed) / 1000.0).coerceAtLeast(0.0)
                                 if (elapsed >= holdTotalMs) {
-                                    startService(
-                                        Intent(this@AlarmRingActivity, AlarmPlaybackService::class.java)
-                                            .setAction(AlarmPlaybackService.ACTION_STOP)
-                                    )
+                                    runCatching {
+                                        startService(
+                                            Intent(this@AlarmRingActivity, AlarmPlaybackService::class.java)
+                                                .setAction(AlarmPlaybackService.ACTION_STOP)
+                                        )
+                                    }.onFailure {
+                                        AlarmPlaybackService.stopNow(this@AlarmRingActivity, cancelAllFuture = true)
+                                    }
                                     finish()
                                 } else {
                                     btn.text = String.format(Locale.US, "Keep holding... %.1fs", left)
@@ -295,6 +302,12 @@ class AlarmRingActivity : AppCompatActivity() {
             }
             setOnClickListener { onClick() }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
     }
 
     override fun onDestroy() {

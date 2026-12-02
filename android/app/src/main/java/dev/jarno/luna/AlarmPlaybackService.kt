@@ -11,7 +11,9 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -26,30 +28,92 @@ class AlarmPlaybackService : Service() {
         const val ACTION_STOP_CURRENT = "dev.jarno.luna.ALARM_PLAY_STOP_CURRENT"
         const val ACTION_SNOOZE = "dev.jarno.luna.ALARM_PLAY_SNOOZE"
         private const val NOTIF_CANCEL_REMAINING_ID = 7004
+        private const val MAX_RING_MS = 3L * 60_000L
+
+        @Volatile
+        var isRinging: Boolean = false
+            private set
+
+        @Volatile
+        var currentTimeStr: String = ""
+            private set
+
+        @Volatile
+        var currentCycles: Int = 5
+            private set
+
+        @Volatile
+        var currentIndex: Int = 1
+            private set
+
+        @Volatile
+        var currentTotal: Int = 1
+            private set
+
+        @Volatile
+        private var activeInstance: AlarmPlaybackService? = null
+
+        fun buildRingActivityIntent(ctx: Context): Intent {
+            return Intent(ctx, AlarmRingActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+                putExtra("time", currentTimeStr.ifEmpty { GuardPrefs.formatHM(System.currentTimeMillis()) })
+                putExtra("cycles", currentCycles)
+                putExtra("index", currentIndex)
+                putExtra("total", currentTotal)
+            }
+        }
+
+        fun stopNow(ctx: Context, cancelAllFuture: Boolean = false) {
+            isRinging = false
+            activeInstance?.stopPlaybackAndSelf()
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(SleepGuardReceiver.NOTIF_RINGING_ID)
+            if (cancelAllFuture) {
+                nm.cancel(NOTIF_CANCEL_REMAINING_ID)
+                SleepGuardReceiver.cancelAllAutoAlarms(ctx, clearFlags = false)
+            }
+            runCatching { ctx.stopService(Intent(ctx, AlarmPlaybackService::class.java)) }
+        }
     }
 
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val autoTimeoutRunnable = Runnable {
+        stopPlaybackAndSelf()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeInstance = this
         when (intent?.action) {
             ACTION_STOP -> {
+                isRinging = false
                 stopPlayback()
                 SleepGuardReceiver.cancelAllAutoAlarms(this, clearFlags = false)
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(NOTIF_CANCEL_REMAINING_ID)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
                 return START_NOT_STICKY
             }
 
             ACTION_STOP_CURRENT -> {
                 val remaining = intent.getIntExtra("remaining", 0)
+                isRinging = false
                 stopPlayback()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 if (remaining > 0) {
                     postCancelRemainingPopup(remaining)
                 } else {
@@ -60,42 +124,49 @@ class AlarmPlaybackService : Service() {
             }
 
             ACTION_SNOOZE -> {
-                val cycles = intent.getIntExtra("cycles", 5)
+                val cycles = intent.getIntExtra("cycles", currentCycles)
+                isRinging = false
                 stopPlayback()
                 val triggerMs = System.currentTimeMillis() + 9L * 60_000L
                 SleepGuardReceiver.scheduleBackupTimestamps(this, listOf(triggerMs), cycles)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
                 return START_NOT_STICKY
             }
 
-            else -> {
-                val timeStr = intent?.getStringExtra("time") ?: GuardPrefs.formatHM(System.currentTimeMillis())
-                val cycles = intent?.getIntExtra("cycles", 5) ?: 5
-                val idx = intent?.getIntExtra("index", 1) ?: 1
-                val total = intent?.getIntExtra("total", 1) ?: 1
+            ACTION_START -> {
+                val timeStr = intent.getStringExtra("time") ?: GuardPrefs.formatHM(System.currentTimeMillis())
+                val cycles = intent.getIntExtra("cycles", 5)
+                val idx = intent.getIntExtra("index", 1)
+                val total = intent.getIntExtra("total", 1)
+
+                currentTimeStr = timeStr
+                currentCycles = cycles
+                currentIndex = idx
+                currentTotal = total
+                isRinging = true
 
                 SleepGuardReceiver.ensureChannels(this)
-                wakeScreenBriefly()
+                acquireCpuWakeLock()
 
-                val actIntent = Intent(this, AlarmRingActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("time", timeStr)
-                    putExtra("cycles", cycles)
-                    putExtra("index", idx)
-                    putExtra("total", total)
-                }
+                val actIntent = buildRingActivityIntent(this)
                 val fullScreenPi = PendingIntent.getActivity(
                     this, 88, actIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                val dismissPi = PendingIntent.getService(
-                    this, 89, Intent(this, AlarmPlaybackService::class.java).setAction(ACTION_STOP),
+                // Use BroadcastReceiver PendingIntents so Dismiss/Snooze ALWAYS work even under Android 15 FGS limits
+                val dismissPi = PendingIntent.getBroadcast(
+                    this, 89,
+                    Intent(this, SleepGuardReceiver::class.java)
+                        .setAction(SleepGuardReceiver.ACTION_DISMISS_RING)
+                        .putExtra("remaining", (total - idx).coerceAtLeast(0)),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                val snoozePi = PendingIntent.getService(
+                val snoozePi = PendingIntent.getBroadcast(
                     this, 90,
-                    Intent(this, AlarmPlaybackService::class.java).setAction(ACTION_SNOOZE).putExtra("cycles", cycles),
+                    Intent(this, SleepGuardReceiver::class.java)
+                        .setAction(SleepGuardReceiver.ACTION_SNOOZE_RING)
+                        .putExtra("cycles", cycles),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
@@ -108,12 +179,15 @@ class AlarmPlaybackService : Service() {
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setOngoing(true)
+                    .setAutoCancel(false)
                     .setFullScreenIntent(fullScreenPi, true)
                     .setContentIntent(fullScreenPi)
                     .addAction(0, "Snooze 9m", snoozePi)
                     .addAction(0, "Dismiss", dismissPi)
                     .build()
 
+                // IMPORTANT: Post foreground notification with fullScreenIntent BEFORE waking the screen
+                // so Android launches AlarmRingActivity full-screen on the lockscreen!
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         startForeground(
@@ -131,10 +205,30 @@ class AlarmPlaybackService : Service() {
 
                 val isLast = total > 1 && idx >= total
                 startAlarmAudio(aggressive = isLast)
+
+                // Launch activity directly as backup (works when screen is unlocked or allowlisted)
                 runCatching { startActivity(actIntent) }
-                return START_STICKY
+
+                // Safety cap: never loop forever if unattended
+                handler.removeCallbacks(autoTimeoutRunnable)
+                handler.postDelayed(autoTimeoutRunnable, MAX_RING_MS)
+
+                return START_NOT_STICKY
+            }
+
+            else -> {
+                // Never start ringing on a null or unknown restart intent
+                stopSelf()
+                return START_NOT_STICKY
             }
         }
+    }
+
+    private fun stopPlaybackAndSelf() {
+        isRinging = false
+        stopPlayback()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     private fun postCancelRemainingPopup(remaining: Int) {
@@ -163,15 +257,12 @@ class AlarmPlaybackService : Service() {
         nm.notify(NOTIF_CANCEL_REMAINING_ID, notif)
     }
 
-    @Suppress("DEPRECATION")
-    private fun wakeScreenBriefly() {
+    private fun acquireCpuWakeLock() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock?.let { if (it.isHeld) it.release() }
-            wakeLock = pm.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
-                "luna:AlarmWake"
-            ).apply { acquire(30_000L) }
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "luna:AlarmCpu")
+                .apply { acquire(MAX_RING_MS + 15_000L) }
         } catch (_: Exception) {}
     }
 
@@ -191,7 +282,6 @@ class AlarmPlaybackService : Service() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        // MediaPlayer with USAGE_ALARM plays on the system Alarm Volume stream even on Vibrate/Silent mode!
         for (uri in candidates) {
             try {
                 val mp = MediaPlayer().apply {
@@ -221,6 +311,7 @@ class AlarmPlaybackService : Service() {
     }
 
     private fun stopPlayback() {
+        handler.removeCallbacks(autoTimeoutRunnable)
         runCatching {
             player?.let {
                 if (it.isPlaying) it.stop()
@@ -236,6 +327,8 @@ class AlarmPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        isRinging = false
+        if (activeInstance === this) activeInstance = null
         stopPlayback()
         super.onDestroy()
     }
