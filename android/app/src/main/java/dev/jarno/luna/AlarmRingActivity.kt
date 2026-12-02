@@ -68,21 +68,7 @@ class AlarmRingActivity : AppCompatActivity() {
         val total = intent.getIntExtra("total", 1)
         val remaining = (total - idx).coerceAtLeast(0)
         val isLast = total > 1 && idx >= total
-        val fromExistingRing = intent.getBooleanExtra("fromExistingRing", false)
         val dateStr = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
-
-        if (!fromExistingRing) {
-            val svcIntent = Intent(this, AlarmPlaybackService::class.java).apply {
-                action = AlarmPlaybackService.ACTION_START
-                putExtra("time", timeStr)
-                putExtra("cycles", cycles)
-                putExtra("index", idx)
-                putExtra("total", total)
-            }
-            runCatching { startForegroundService(svcIntent) }.onFailure {
-                runCatching { startService(svcIntent) }
-            }
-        }
 
         val container = FrameLayout(this).apply {
             background = GradientDrawable().apply {

@@ -99,7 +99,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             return next.timeInMillis
         }
 
-        private fun buildAlarmActivityPendingIntent(
+        private fun buildAlarmBroadcastPendingIntent(
             ctx: Context,
             reqCode: Int,
             timeStr: String,
@@ -107,30 +107,19 @@ class SleepGuardReceiver : BroadcastReceiver() {
             index: Int,
             total: Int
         ): PendingIntent {
-            val actIntent = Intent(ctx, AlarmRingActivity::class.java).apply {
+            val ringIntent = Intent(ctx, SleepGuardReceiver::class.java).apply {
                 action = ACTION_AUTO_ALARM_RING
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_NO_USER_ACTION
-                )
                 putExtra("time", timeStr)
                 putExtra("cycles", cycles)
                 putExtra("index", index)
                 putExtra("total", total)
-                putExtra("fromExistingRing", false)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val opts = android.app.ActivityOptions.makeBasic().apply {
-                    pendingIntentCreatorBackgroundActivityStartMode =
-                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                }.toBundle()
-                PendingIntent.getActivity(ctx, reqCode, actIntent, flags, opts)
-            } else {
-                PendingIntent.getActivity(ctx, reqCode, actIntent, flags)
-            }
+            return PendingIntent.getBroadcast(
+                ctx,
+                reqCode,
+                ringIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
 
         fun scheduleAutoAlarms(ctx: Context, baseWakeMs: Long, cycles: Int, cfg: GuardConfig) {
@@ -141,7 +130,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             for (i in 0 until total) {
                 val triggerMs = baseWakeMs + i * cfg.alarmGap * 60_000L
                 val timeStr = GuardPrefs.formatHM(triggerMs)
-                val alarmPi = buildAlarmActivityPendingIntent(
+                val alarmPi = buildAlarmBroadcastPendingIntent(
                     ctx, REQ_ALARM_BASE + i, timeStr, cycles, i + 1, total
                 )
                 val showPi = PendingIntent.getActivity(
@@ -174,7 +163,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             for (i in 0 until total) {
                 val triggerMs = timestamps[i]
                 val timeStr = GuardPrefs.formatHM(triggerMs)
-                val alarmPi = buildAlarmActivityPendingIntent(
+                val alarmPi = buildAlarmBroadcastPendingIntent(
                     ctx, REQ_ALARM_BASE + i, timeStr, cycles, i + 1, total
                 )
                 val showPi = PendingIntent.getActivity(
@@ -225,25 +214,15 @@ class SleepGuardReceiver : BroadcastReceiver() {
         fun cancelAllAutoAlarms(ctx: Context, clearFlags: Boolean = true) {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             for (i in 0 until 12) {
-                val actPi = PendingIntent.getActivity(
-                    ctx,
-                    REQ_ALARM_BASE + i,
-                    Intent(ctx, AlarmRingActivity::class.java).setAction(ACTION_AUTO_ALARM_RING),
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (actPi != null) {
-                    am.cancel(actPi)
-                    actPi.cancel()
-                }
-                val legacyPi = PendingIntent.getBroadcast(
+                val pi = PendingIntent.getBroadcast(
                     ctx,
                     REQ_ALARM_BASE + i,
                     Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_AUTO_ALARM_RING),
                     PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
                 )
-                if (legacyPi != null) {
-                    am.cancel(legacyPi)
-                    legacyPi.cancel()
+                if (pi != null) {
+                    am.cancel(pi)
+                    pi.cancel()
                 }
             }
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

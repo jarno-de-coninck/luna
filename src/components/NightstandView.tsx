@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BellOff, EyeOff, Moon, Plus, Volume2, X } from 'lucide-react';
-import { fmtDur, type NightNotif, type OledStyle } from '../lib/sleep';
+import { fmtDur, type OledStyle } from '../lib/sleep';
 import type { Strings } from '../lib/i18n';
 
 interface Props {
@@ -10,8 +10,6 @@ interface Props {
   remainingMins: number;
   initialStyle: OledStyle;
   dndActive: boolean;
-  showNotifs: boolean;
-  notifs: NightNotif[];
   noiseOn: boolean;
   onStyleChange: (style: OledStyle) => void;
   onToggleNoise: () => void;
@@ -34,8 +32,6 @@ export function NightstandView({
   remainingMins,
   initialStyle,
   dndActive,
-  showNotifs,
-  notifs,
   noiseOn,
   onStyleChange,
   onToggleNoise,
@@ -47,7 +43,6 @@ export function NightstandView({
   const [shift, setShift] = useState({ x: 0, y: 0 });
   const hideTimer = useRef<number | null>(null);
 
-  // Subtle OLED burn-in pixel shift every 60s
   useEffect(() => {
     const id = window.setInterval(() => {
       setShift({
@@ -58,7 +53,6 @@ export function NightstandView({
     return () => clearInterval(id);
   }, []);
 
-  // Sync hardware screen brightness to OLED style
   useEffect(() => {
     const level =
       style === 'blackout'
@@ -103,7 +97,6 @@ export function NightstandView({
       onClick={revealBriefly}
       className="fixed inset-0 z-50 flex select-none flex-col items-center justify-center bg-black px-6 text-center"
     >
-      {/* Pure OLED Centerpiece: Clock + subtle alarm + silent notifications */}
       <div
         className="flex flex-col items-center transition-all duration-700"
         style={{
@@ -127,31 +120,8 @@ export function NightstandView({
           <span>{fmtDur(Math.max(0, remainingMins))}</span>
           {dndActive && <BellOff className="h-3 w-3 opacity-80" />}
         </div>
-
-        {showNotifs && notifs.length > 0 && (
-          <div className="mt-7 flex w-full max-w-[280px] flex-col gap-1.5">
-            {notifs.slice(0, 2).map((n) => (
-              <div
-                key={n.key}
-                className="flex items-center justify-between gap-2 rounded-full border px-3 py-1.5 text-left text-[11px]"
-                style={{
-                  borderColor: isRed ? 'rgba(201,58,58,0.2)' : 'rgba(255,255,255,0.08)',
-                  backgroundColor: isRed ? 'rgba(201,58,58,0.06)' : 'rgba(255,255,255,0.035)',
-                  color: isRed ? '#b33b3b' : '#b4bacd'
-                }}
-              >
-                <span className="truncate">
-                  <strong className="font-semibold opacity-90">{n.app}</strong>
-                  <span className="opacity-70"> &middot; {n.title}</span>
-                </span>
-                <span className="shrink-0 text-[10px] opacity-55 tabular-nums">{n.time}</span>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
-      {/* Auto-hiding minimal dock (hidden until tap!) */}
       <div
         onClick={(e) => e.stopPropagation()}
         className={`fixed bottom-[calc(24px+env(safe-area-inset-bottom))] left-1/2 flex w-[calc(100%-36px)] max-w-[360px] -translate-x-1/2 items-center justify-between gap-1.5 rounded-2xl border border-white/10 bg-[#0d0e14]/90 p-1.5 backdrop-blur-xl transition-all duration-300 ${

@@ -3,16 +3,8 @@ import { detectLang, type Lang, type LangSetting, type Strings } from './i18n';
 export type AlarmTone = 'chimes' | 'pulse' | 'radar';
 export type OledStyle = 'soft' | 'dim' | 'red' | 'blackout';
 
-export interface NightNotif {
-  key: string;
-  app: string;
-  title: string;
-  time: string;
-}
-
 export interface NightstandPerms {
   dnd: boolean;
-  notifAccess: boolean;
 }
 
 export interface SleepPrefs {
@@ -30,19 +22,8 @@ export interface SleepPrefs {
   guardStartTime: string;
   guardIdleMins: number;
   nightSilenceNotifs: boolean;
-  nightShowNotifs: boolean;
   nightOledStyle: OledStyle;
   autoUpdate: boolean;
-}
-
-export interface WakeOption {
-  cycles: number;
-  mins: number;
-  wakeMs: number;
-  tag: string;
-  label: string;
-  optimal?: boolean;
-  smart?: boolean;
 }
 
 export interface BedtimeOption {
@@ -63,6 +44,46 @@ export interface SleepSession {
   wake: string;
   info: string;
   mins?: number;
+}
+
+export interface GuardStatus {
+  armedTonight: boolean;
+  autoSetActive: boolean;
+  autoTime: string;
+  autoCycles: number;
+  autoCount: number;
+}
+
+export const APK_DOWNLOAD_URL = 'https://github.com/jarno-de-coninck/luna/releases/latest/download/luna.apk';
+
+declare global {
+  interface Window {
+    __lunaTonePicked?: (title: string) => void;
+    __lunaUpdateProgress?: (percent: number, status: string) => void;
+    LunaAndroid?: {
+      setMultiAlarms?: (timestampsJson: string, label: string, cycles: number) => boolean;
+      setKeepScreenOn: (on: boolean) => void;
+      setNightstandActive?: (active: boolean, silenceNotifications: boolean) => void;
+      setScreenBrightness?: (level: number) => void;
+      getNightstandPermissions?: () => string;
+      openDndSettings?: () => void;
+      syncGuardConfig?: (json: string) => void;
+      markAlarmSetTonight?: () => void;
+      getGuardStatus?: () => string;
+      cancelAutoAlarms?: () => void;
+      testReminderNotification?: () => void;
+      getAppVersion?: () => string;
+      openExternalUrl?: (url: string) => void;
+      canInstallUpdates?: () => boolean;
+      installApkUpdate?: (url: string) => void;
+      isAlarmRinging?: () => boolean;
+      stopRingingAlarm?: () => void;
+      canUseFullScreenAlarm?: () => boolean;
+      openFullScreenAlarmSettings?: () => void;
+      pickAlarmTone?: () => void;
+      getAlarmToneTitle?: () => string;
+    };
+  }
 }
 
 export function resolveLang(setting: LangSetting): Lang {
@@ -95,7 +116,6 @@ export function getDefaultPrefs(): SleepPrefs {
     guardStartTime: '23:00',
     guardIdleMins: 60,
     nightSilenceNotifs: true,
-    nightShowNotifs: true,
     nightOledStyle: 'dim',
     autoUpdate: true
   };
@@ -128,73 +148,8 @@ export function nextOccurrenceMs(nowMs: number, timeStr: string, minAheadMins = 
   return target.getTime();
 }
 
-// Always returns exactly 4 sleep options (2x2 grid, fits on 1 screen without scrolling)
-export function computeSleepOptions(nowMs: number, prefs: SleepPrefs, t: Strings): WakeOption[] {
-  const fallAsleepMs = nowMs + prefs.latency * 60000;
-  const baseCycles = [
-    { cycles: 3, tag: t.tagShort, optimal: false },
-    { cycles: 4, tag: t.tagBalanced, optimal: false },
-    { cycles: 5, tag: t.tagOptimal, optimal: true },
-    { cycles: 6, tag: t.tagFull, optimal: false }
-  ];
-
-  const opts: WakeOption[] = baseCycles.map((o) => {
-    const mins = prefs.cycleLen * o.cycles;
-    return {
-      cycles: o.cycles,
-      mins,
-      wakeMs: fallAsleepMs + mins * 60000,
-      tag: o.tag,
-      optimal: o.optimal,
-      label: `${t.cycleCount(o.cycles)} · ${fmtDur(mins)}`
-    };
-  });
-
-  if (prefs.deadlineOn) {
-    const deadMs = nextOccurrenceMs(nowMs, prefs.deadline, 15);
-    const availMins = Math.floor((deadMs - fallAsleepMs) / 60000);
-    const bestCycles = Math.max(1, Math.floor(availMins / prefs.cycleLen));
-    const bestWakeMs = Math.min(deadMs, fallAsleepMs + bestCycles * prefs.cycleLen * 60000);
-
-    // Highlight matching cycle in place, or replace the 6-cycle slot to keep a crisp 2x2 grid
-    const existingIdx = opts.findIndex((o) => o.cycles === bestCycles);
-    const smartOpt: WakeOption = {
-      cycles: bestCycles,
-      mins: bestCycles * prefs.cycleLen,
-      wakeMs: bestWakeMs,
-      tag: t.tagBefore(prefs.deadline),
-      smart: true,
-      label: `${t.cycleCount(bestCycles)} · ${fmtDur(bestCycles * prefs.cycleLen)}`
-    };
-    if (existingIdx >= 0) {
-      opts[existingIdx] = smartOpt;
-    } else {
-      opts[0] = smartOpt;
-    }
-  }
-
-  return opts;
-}
-
-// Exactly 4 nap options (2x2 grid)
-export function computeNapOptions(nowMs: number, prefs: SleepPrefs, t: Strings): WakeOption[] {
-  const napLatency = Math.min(prefs.latency, 10);
-  const startMs = nowMs + napLatency * 60000;
-  return [
-    { cycles: 0, mins: 10, tag: t.tagMicro, optimal: false },
-    { cycles: 0, mins: 20, tag: t.tagPower, optimal: true },
-    { cycles: 0, mins: 30, tag: t.tagRefresh, optimal: false },
-    { cycles: 1, mins: prefs.cycleLen, tag: t.tagFullNap, optimal: false }
-  ].map((n) => ({
-    ...n,
-    wakeMs: startMs + n.mins * 60000,
-    label: n.cycles === 1 ? `${t.cycleCount(1)} · ${fmtDur(n.mins)}` : t.napDuration(n.mins)
-  }));
-}
-
 export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPrefs, t: Strings): BedtimeOption[] {
   const finalWakeMs = nextOccurrenceMs(nowMs, wakeTime, 30);
-  // Shift first alarm earlier by backup span so cycle ends on alarm #1 and final backup lands right on wakeTime
   const backupSpanMins = Math.max(0, prefs.alarmCount - 1) * prefs.alarmGap;
   const firstAlarmMs = finalWakeMs - backupSpanMins * 60000;
 
@@ -224,46 +179,6 @@ export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPre
   });
 }
 
-export interface GuardStatus {
-  armedTonight: boolean;
-  autoSetActive: boolean;
-  autoTime: string;
-  autoCycles: number;
-  autoCount: number;
-}
-
-declare global {
-  interface Window {
-    __lunaNotifs?: (json: string) => void;
-    __lunaTonePicked?: (title: string) => void;
-    __lunaUpdateProgress?: (percent: number, status: string) => void;
-    LunaAndroid?: {
-      setAlarm: (hour: number, minute: number, message: string, skipUi: boolean) => boolean;
-      setMultiAlarms?: (timestampsJson: string, label: string, cycles: number) => boolean;
-      setKeepScreenOn: (on: boolean) => void;
-      setNightstandActive?: (active: boolean, silenceNotifications: boolean, showNotifications: boolean) => void;
-      setScreenBrightness?: (level: Float32Array[number] | number) => void;
-      getNightstandPermissions?: () => string;
-      openDndSettings?: () => void;
-      openNotifAccessSettings?: () => void;
-      getNightstandNotifications?: () => string;
-      syncGuardConfig?: (json: string) => void;
-      markAlarmSetTonight?: () => void;
-      getGuardStatus?: () => string;
-      cancelAutoAlarms?: () => void;
-      testReminderNotification?: () => void;
-      getAppVersion?: () => string;
-      openExternalUrl?: (url: string) => void;
-      canInstallUpdates?: () => boolean;
-      installApkUpdate?: (url: string) => void;
-      isAlarmRinging?: () => boolean;
-      stopRingingAlarm?: () => void;
-      pickAlarmTone?: () => void;
-      getAlarmToneTitle?: () => string;
-    };
-  }
-}
-
 export function readNightstandPerms(): NightstandPerms | null {
   if (!window.LunaAndroid?.getNightstandPermissions) return null;
   try {
@@ -272,8 +187,6 @@ export function readNightstandPerms(): NightstandPerms | null {
     return null;
   }
 }
-
-export const APK_DOWNLOAD_URL = 'https://github.com/jarno-de-coninck/luna/releases/latest/download/luna.apk';
 
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/, '').split('.').map(Number);
@@ -330,7 +243,7 @@ export function readNativeGuardStatus(): GuardStatus | null {
 }
 
 export function isNativeAndroid(): boolean {
-  return typeof window !== 'undefined' && typeof window.LunaAndroid?.setAlarm === 'function';
+  return typeof window !== 'undefined' && typeof window.LunaAndroid?.setMultiAlarms === 'function';
 }
 
 export function buildAlarmTimestamps(
@@ -343,12 +256,10 @@ export function buildAlarmTimestamps(
   if (total === 1) return [maxWakeMs ? Math.min(baseWakeMs, maxWakeMs) : baseWakeMs];
 
   const desiredEnd = baseWakeMs + (total - 1) * gapMins * 60000;
-  // If no deadline or full backup span already fits before deadline, keep exact spacing starting at cycle end
   if (!maxWakeMs || desiredEnd <= maxWakeMs) {
     return Array.from({ length: total }, (_, i) => baseWakeMs + i * gapMins * 60000);
   }
 
-  // Otherwise cap the last alarm at maxWakeMs while keeping alarm #1 as close to cycle end as possible
   const startMs = Math.min(baseWakeMs, maxWakeMs - (total - 1) * 60000);
   const availSpan = Math.max(0, maxWakeMs - startMs);
   const seen = new Set<string>();

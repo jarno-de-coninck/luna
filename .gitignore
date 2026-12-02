@@ -4,3 +4,4 @@ dist
 android/.gradle
 android/**/build
 *.apk
+*.tsbuildinfo

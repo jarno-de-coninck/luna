@@ -64,7 +64,6 @@ class AlarmPlaybackService : Service() {
                 putExtra("cycles", currentCycles)
                 putExtra("index", currentIndex)
                 putExtra("total", currentTotal)
-                putExtra("fromExistingRing", true)
             }
         }
 
@@ -151,11 +150,11 @@ class AlarmPlaybackService : Service() {
                 acquireCpuWakeLock()
 
                 val actIntent = buildRingActivityIntent(this)
-                val reopenPi = PendingIntent.getActivity(
+                val fullScreenPi = PendingIntent.getActivity(
                     this, 88, actIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                // Use BroadcastReceiver PendingIntents so Dismiss/Snooze ALWAYS work even under Android 15 FGS limits
+                // Use BroadcastReceiver PendingIntents so Dismiss/Snooze ALWAYS work under Android 15 FGS limits
                 val dismissPi = PendingIntent.getBroadcast(
                     this, 89,
                     Intent(this, SleepGuardReceiver::class.java)
@@ -181,11 +180,14 @@ class AlarmPlaybackService : Service() {
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setOngoing(true)
                     .setAutoCancel(false)
-                    .setContentIntent(reopenPi)
+                    .setFullScreenIntent(fullScreenPi, true)
+                    .setContentIntent(fullScreenPi)
                     .addAction(0, "Snooze 9m", snoozePi)
                     .addAction(0, "Dismiss", dismissPi)
                     .build()
 
+                // Post foreground notification with fullScreenIntent while screen is still off
+                // so Android launches AlarmRingActivity directly onto the lockscreen
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         startForeground(

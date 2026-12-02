@@ -11,7 +11,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
-import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -193,24 +192,6 @@ class MainActivity : AppCompatActivity() {
 
     inner class LunaBridge {
         @JavascriptInterface
-        fun setAlarm(hour: Int, minute: Int, message: String, skipUi: Boolean): Boolean {
-            GuardPrefs.markAlarmSetTonight(this@MainActivity)
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                putExtra(AlarmClock.EXTRA_MESSAGE, message)
-                putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            return try {
-                runOnUiThread { startActivity(intent) }
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        @JavascriptInterface
         fun setMultiAlarms(timestampsJson: String, @Suppress("UNUSED_PARAMETER") label: String, cycles: Int): Boolean {
             val arr = runCatching { org.json.JSONArray(timestampsJson) }.getOrNull() ?: return false
             if (arr.length() == 0) return false
@@ -228,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setNightstandActive(active: Boolean, silenceNotifications: Boolean, @Suppress("UNUSED_PARAMETER") showNotifications: Boolean) {
+        fun setNightstandActive(active: Boolean, silenceNotifications: Boolean) {
             runOnUiThread {
                 applyImmersiveMode(active)
                 if (active) {
@@ -262,7 +243,6 @@ class MainActivity : AppCompatActivity() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             return JSONObject()
                 .put("dnd", nm.isNotificationPolicyAccessGranted)
-                .put("notifAccess", false)
                 .toString()
         }
 
@@ -334,6 +314,29 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopRingingAlarm() {
             AlarmPlaybackService.stopNow(this@MainActivity, cancelAllFuture = false)
+        }
+
+        @JavascriptInterface
+        fun canUseFullScreenAlarm(): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.canUseFullScreenIntent()
+            } else {
+                true
+            }
+        }
+
+        @JavascriptInterface
+        fun openFullScreenAlarmSettings() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runOnUiThread {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                    runCatching { startActivity(intent) }
+                }
+            }
         }
 
         @JavascriptInterface
