@@ -111,8 +111,8 @@ export default function App() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistration()
-        .then((reg) => reg?.update().catch(() => {}))
-        .catch(() => {});
+        .then((reg) => reg?.update().catch(() => { }))
+        .catch(() => { });
     }
     checkApkUpdate().then((info) => {
       if (!info) {
@@ -178,7 +178,7 @@ export default function App() {
 
   const releaseWakeLock = () => {
     window.LunaAndroid?.setKeepScreenOn?.(false);
-    wakeLockRef.current?.release().catch(() => {});
+    wakeLockRef.current?.release().catch(() => { });
     wakeLockRef.current = null;
   };
 
@@ -317,11 +317,10 @@ export default function App() {
                   hapticTap();
                   setMode((m) => (m === 'wake' ? 'now' : 'wake'));
                 }}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
-                  mode === 'now'
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${mode === 'now'
                     ? 'border-[#dcc8f5]/60 bg-[#c8a2e8]/22 text-white'
                     : 'border-white/10 bg-white/[0.05] text-[#9ea3b8]'
-                }`}
+                  }`}
               >
                 {mode === 'now' ? 'Wake at' : 'Sleep now'}
               </button>

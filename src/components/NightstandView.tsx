@@ -124,9 +124,8 @@ export function NightstandView({
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`fixed bottom-[calc(24px+env(safe-area-inset-bottom))] left-1/2 flex w-[calc(100%-36px)] max-w-[360px] -translate-x-1/2 items-center justify-between gap-1.5 rounded-2xl border border-white/10 bg-[#0d0e14]/90 p-1.5 backdrop-blur-xl transition-all duration-300 ${
-          controlsVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
-        }`}
+        className={`fixed bottom-[calc(24px+env(safe-area-inset-bottom))] left-1/2 flex w-[calc(100%-36px)] max-w-[360px] -translate-x-1/2 items-center justify-between gap-1.5 rounded-2xl border border-white/10 bg-[#0d0e14]/90 p-1.5 backdrop-blur-xl transition-all duration-300 ${controlsVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
+          }`}
       >
         <button
           type="button"
@@ -143,9 +142,8 @@ export function NightstandView({
             onToggleNoise();
             revealBriefly();
           }}
-          className={`flex flex-1 items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-semibold ${
-            noiseOn ? 'bg-[#c8a2e8]/25 text-white' : 'bg-white/[0.06] text-slate-300'
-          }`}
+          className={`flex flex-1 items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-semibold ${noiseOn ? 'bg-[#c8a2e8]/25 text-white' : 'bg-white/[0.06] text-slate-300'
+            }`}
         >
           <Volume2 className="h-3.5 w-3.5" />
           Noise
