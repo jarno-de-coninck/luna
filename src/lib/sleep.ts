@@ -258,8 +258,6 @@ declare global {
       installApkUpdate?: (url: string) => void;
       isAlarmRinging?: () => boolean;
       stopRingingAlarm?: () => void;
-      canUseFullScreenAlarm?: () => boolean;
-      openFullScreenAlarmSettings?: () => void;
       pickAlarmTone?: () => void;
       getAlarmToneTitle?: () => string;
     };

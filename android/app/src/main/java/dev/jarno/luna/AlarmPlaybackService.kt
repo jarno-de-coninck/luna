@@ -64,6 +64,7 @@ class AlarmPlaybackService : Service() {
                 putExtra("cycles", currentCycles)
                 putExtra("index", currentIndex)
                 putExtra("total", currentTotal)
+                putExtra("fromExistingRing", true)
             }
         }
 
@@ -150,7 +151,7 @@ class AlarmPlaybackService : Service() {
                 acquireCpuWakeLock()
 
                 val actIntent = buildRingActivityIntent(this)
-                val fullScreenPi = PendingIntent.getActivity(
+                val reopenPi = PendingIntent.getActivity(
                     this, 88, actIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -180,14 +181,11 @@ class AlarmPlaybackService : Service() {
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setOngoing(true)
                     .setAutoCancel(false)
-                    .setFullScreenIntent(fullScreenPi, true)
-                    .setContentIntent(fullScreenPi)
+                    .setContentIntent(reopenPi)
                     .addAction(0, "Snooze 9m", snoozePi)
                     .addAction(0, "Dismiss", dismissPi)
                     .build()
 
-                // IMPORTANT: Post foreground notification with fullScreenIntent BEFORE waking the screen
-                // so Android launches AlarmRingActivity full-screen on the lockscreen!
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         startForeground(
@@ -205,9 +203,6 @@ class AlarmPlaybackService : Service() {
 
                 val isLast = total > 1 && idx >= total
                 startAlarmAudio(aggressive = isLast)
-
-                // Launch activity directly as backup (works when screen is unlocked or allowlisted)
-                runCatching { startActivity(actIntent) }
 
                 // Safety cap: never loop forever if unattended
                 handler.removeCallbacks(autoTimeoutRunnable)

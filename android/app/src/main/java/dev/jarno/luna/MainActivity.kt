@@ -337,29 +337,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun canUseFullScreenAlarm(): Boolean {
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.canUseFullScreenIntent()
-            } else {
-                true
-            }
-        }
-
-        @JavascriptInterface
-        fun openFullScreenAlarmSettings() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                runOnUiThread {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                        android.net.Uri.parse("package:$packageName")
-                    )
-                    runCatching { startActivity(intent) }
-                }
-            }
-        }
-
-        @JavascriptInterface
         fun pickAlarmTone() {
             runOnUiThread {
                 val existing = GuardPrefs.getAlarmToneUri(this@MainActivity)?.let { android.net.Uri.parse(it) }

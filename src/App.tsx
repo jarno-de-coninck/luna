@@ -66,9 +66,6 @@ export default function App() {
   const [nightPerms, setNightPerms] = useState<NightstandPerms | null>(() => readNightstandPerms());
   const [guardStatus, setGuardStatus] = useState<GuardStatus | null>(() => readNativeGuardStatus());
   const [nativeRinging, setNativeRinging] = useState(() => Boolean(window.LunaAndroid?.isAlarmRinging?.()));
-  const [missingFullScreenPerm, setMissingFullScreenPerm] = useState(
-    () => window.LunaAndroid?.canUseFullScreenAlarm?.() === false
-  );
   const [apkUpdate, setApkUpdate] = useState<{ current: string; latest: string; hasUpdate: boolean } | null>(null);
   const [updateState, setUpdateState] = useState<{ status: string; percent: number }>({ status: 'idle', percent: 0 });
   const [toast, setToast] = useState('');
@@ -199,7 +196,6 @@ export default function App() {
       setGuardStatus(readNativeGuardStatus());
       setNightPerms(readNightstandPerms());
       setNativeRinging(Boolean(window.LunaAndroid?.isAlarmRinging?.()));
-      setMissingFullScreenPerm(window.LunaAndroid?.canUseFullScreenAlarm?.() === false);
       if (armedTargetMs && !isRinging) acquireWakeLock();
     };
     const onVis = () => {
@@ -371,20 +367,6 @@ export default function App() {
           >
             <span>Alarm is ringing</span>
             <span className="rounded-full bg-rose-500/80 px-3 py-1 text-[11px] font-bold">Stop</span>
-          </button>
-        )}
-
-        {!settingsOpen && missingFullScreenPerm && (
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap();
-              window.LunaAndroid?.openFullScreenAlarmSettings?.();
-            }}
-            className="flex items-center justify-between gap-2 rounded-[14px] border border-amber-300/45 bg-amber-300/12 px-3.5 py-2.5 text-left text-xs text-amber-100 active:bg-amber-300/20"
-          >
-            <span>Allow full-screen alarms so wake screens always appear</span>
-            <span className="shrink-0 rounded-full bg-amber-300/25 px-2.5 py-0.5 text-[10px] font-semibold">Allow</span>
           </button>
         )}
 
