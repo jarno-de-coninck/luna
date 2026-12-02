@@ -11,563 +11,643 @@ export const LANG_NAMES: Record<LangSetting, string> = {
 };
 
 export interface Strings {
-  // Nav & header
-  navSleep: string;
-  navBedtime: string;
+  // Header & Hero
   navSettings: string;
-  toSleepPill: (m: number) => string;
-  alarmsShort: (n: number) => string;
-
-  // Sleep now
-  asleepAround: (time: string) => string;
-  latestWake: string;
-  latestWakeSub: string;
-  bestBefore: (time: string, cycles: number) => string;
-  modeSleep: string;
-  modeNap: string;
-  wakeTimes: string;
-  napTimes: string;
-  cyclesUnit: (m: number) => string;
+  wakeAt: string;
+  sleepNow: string;
+  wakeUp: string;
+  wakeUpAt: string;
+  bedLabel: (time: string) => string;
   cycleCount: (c: number) => string;
-  napDuration: (m: number) => string;
+  durShort: string;
+  durIdeal: string;
+  durLong: string;
+  alarmSummarySingle: (time: string) => string;
+  alarmSummaryMulti: (n: number, range: string) => string;
+  scheduleSummary: (weekday: string, weekend: string) => string;
+  activeLabel: string;
+  armedCancel: string;
+  setAlarm: string;
+  setAlarms: string;
+  nightstandMode: string;
+  goNow: string;
+  inTime: (dur: string) => string;
+  agoTime: (dur: string) => string;
   tagShort: string;
   tagBalanced: string;
   tagOptimal: string;
   tagFull: string;
-  tagMicro: string;
-  tagPower: string;
-  tagRefresh: string;
-  tagFullNap: string;
-  tagBefore: (t: string) => string;
 
-  // Actions
-  setAlarmSingle: (t: string) => string;
-  setAlarmMulti: (n: number, t: string) => string;
-  armNightstand: (t: string) => string;
-  nightstandMode: string;
-  setInClock: string;
-  calendarAlert: string;
-
-  // Bedtime planner
-  wantToWakeAt: string;
-  includesFallAsleep: (m: number) => string;
-  optimalBedtime: string;
-  nextBestBedtime: string;
-  forDurationCycles: (dur: string, c: number) => string;
-  bedtimeHint: (bed: string, wake: string) => string;
-  lastCaffeine: (t: string) => string;
-  allBedtimes: string;
-  wakeLabel: (t: string) => string;
-  setWakeAlarmSingle: (t: string) => string;
-  setWakeAlarmMulti: (n: number, t: string) => string;
-  remindAt: (t: string) => string;
-  goNow: string;
-  inTime: (dur: string) => string;
-  agoTime: (dur: string) => string;
+  // Banners & Toasts
+  alarmRinging: string;
+  stop: string;
+  allowFullScreenBanner: string;
+  allowBatteryBanner: string;
+  lowVolumeBanner: (pct: number) => string;
+  allow: string;
+  raise: string;
+  updateReady: (v: string) => string;
+  downloadingVersion: (v: string, pct: number) => string;
+  installingVersion: (v: string) => string;
+  update: string;
+  toastArmedMulti: (n: number, range: string) => string;
+  toastArmedSingle: (time: string) => string;
+  toastCancelled: string;
+  toastStopped: string;
+  toastUpToDate: string;
+  toastUpToDateVer: (v: string) => string;
+  toastAllowInstalls: string;
+  toastDownloadFailed: string;
+  toastTestScheduled: string;
+  toastShifted: (t: string) => string;
+  toastSnoozed: string;
 
   // Settings
   language: string;
   heavySleeper: string;
-  singleAlarm: string;
-  multiAlarmSummary: (n: number, gap: number) => string;
   alarmsToSet: string;
   spacing: string;
   minShort: (m: number) => string;
-  preview: string;
-  sleepSettings: string;
-  fallAsleepTime: string;
-  cycleLength: string;
-  alarmTone: string;
+  alarmRingtone: string;
+  deviceDefault: string;
+  gradualFade: string;
+  lastAlarmDismiss: string;
+  dismissHold: string;
+  dismissMath: string;
+  testAlarm: string;
+  scheduleTitle: string;
+  scheduleOff: string;
+  scheduleEnable: string;
+  scheduleEnableSub: string;
+  weekdaysLabel: string;
+  weekendsLabel: string;
+  autoGuard: string;
+  autoSetTitle: string;
+  autoSetSub: string;
+  bedtimeReminder: string;
+  bedtimeReminderSub: string;
+  startCheckingAfter: string;
+  screenOffWait: string;
+  oledNightstand: string;
+  silenceNotifs: string;
+  silenceNotifsSub: string;
+  allowDnd: string;
   toneChimes: string;
   tonePulse: string;
   toneRadar: string;
-  gradualFade: string;
   testSound: string;
+  sleepSettings: string;
+  fallAsleepTime: string;
+  cycleLength: string;
   history: string;
   clear: string;
   noHistory: string;
+  plannedVsActual: (planned: string, actual: string) => string;
+  snoozeCount: (n: number) => string;
+  autoUpdate: string;
+  autoUpdateSub: string;
+  checkForUpdates: string;
+  updateToVer: (v: string) => string;
+  downloadingPct: (pct: number) => string;
 
-  // Nightstand & ringing
-  wakeLockOn: string;
-  screenAwake: string;
-  bgAudio: string;
-  alarmAt: (t: string) => string;
-  remaining: (dur: string) => string;
-  tapToDim: string;
-  brownNoise: string;
-  plus10: string;
+  // Nightstand & Ringing
   cancel: string;
   alarmTitle: string;
   endOfCycle: string;
   soundPreview: string;
   snooze9m: string;
   dismiss: string;
-
-  // Toasts
-  toastSettingMulti: (n: number, t: string) => string;
-  toastSetProgress: (cur: number, tot: number, t: string) => string;
-  toastOpeningClock: (t: string) => string;
-  toastCopiedApk: (t: string) => string;
-  toastSavedCal: (t: string) => string;
-  toastSavedReminder: (t: string) => string;
-  toastShifted: (t: string) => string;
-  toastSnoozed: string;
 }
 
 export const TRANSLATIONS: Record<Lang, Strings> = {
   en: {
-    navSleep: 'Sleep Now',
-    navBedtime: 'Bedtime',
     navSettings: 'Settings',
-    toSleepPill: (m) => `${m}m to sleep`,
-    alarmsShort: (n) => `${n} alarms`,
-    asleepAround: (t) => `Asleep around ${t}`,
-    latestWake: 'Wake up by',
-    latestWakeSub: 'Auto-pick best cycle before time',
-    bestBefore: (t, c) => `Best cycle ends at ${t} (${c} cycles)`,
-    modeSleep: 'Sleep',
-    modeNap: 'Nap',
-    wakeTimes: 'Wake Times',
-    napTimes: 'Nap Wake Times',
-    cyclesUnit: (m) => `${m}m cycles`,
+    wakeAt: 'Wake at',
+    sleepNow: 'Sleep now',
+    wakeUp: 'Wake up',
+    wakeUpAt: 'Wake up at',
+    bedLabel: (t) => `Bed ${t}`,
     cycleCount: (c) => `${c} cycles`,
-    napDuration: (m) => `${m}m nap`,
-    tagShort: 'Short',
-    tagBalanced: 'Balanced',
-    tagOptimal: 'Optimal',
-    tagFull: 'Full',
-    tagMicro: 'Micro',
-    tagPower: 'Power',
-    tagRefresh: 'Refresh',
-    tagFullNap: '1 cycle',
-    tagBefore: (t) => `Before ${t}`,
-    setAlarmSingle: (t) => `Set Alarm · ${t}`,
-    setAlarmMulti: (n, t) => `Set ${n} Alarms · ${t}`,
-    armNightstand: (t) => `Nightstand · ${t}`,
-    nightstandMode: 'Nightstand',
-    setInClock: 'Set in Clock',
-    calendarAlert: 'Calendar',
-    wantToWakeAt: 'I want to wake up at',
-    includesFallAsleep: (m) => `Includes ${m}m to fall asleep`,
-    optimalBedtime: 'Optimal Bedtime',
-    nextBestBedtime: 'Next Best Bedtime',
-    forDurationCycles: (d, c) => `${d} (${c} cycles)`,
-    bedtimeHint: (b, w) => `Get in bed at ${b} to wake up refreshed at ${w}.`,
-    lastCaffeine: (t) => `Last caffeine ${t}`,
-    allBedtimes: 'All Bedtimes',
-    wakeLabel: (t) => `Wake ${t}`,
-    setWakeAlarmSingle: (t) => `Set ${t} Alarm`,
-    setWakeAlarmMulti: (n, t) => `Set ${n} Alarms (${t})`,
-    remindAt: (t) => `Remind at ${t}`,
-    goNow: 'Now',
+    durShort: 'Short',
+    durIdeal: 'Ideal',
+    durLong: 'Long',
+    alarmSummarySingle: (t) => `1 alarm · ${t}`,
+    alarmSummaryMulti: (n, r) => `${n} alarms · ${r}`,
+    scheduleSummary: (wd, we) => `Schedule · ${wd} / ${we}`,
+    activeLabel: 'Active',
+    armedCancel: 'Armed · Cancel',
+    setAlarm: 'Set alarm',
+    setAlarms: 'Set alarms',
+    nightstandMode: 'Nightstand mode',
+    goNow: 'now',
     inTime: (d) => `in ${d}`,
     agoTime: (d) => `${d} ago`,
+    tagShort: 'Short',
+    tagBalanced: 'Balanced',
+    tagOptimal: 'Ideal',
+    tagFull: 'Long',
+
+    alarmRinging: 'Alarm is ringing',
+    stop: 'Stop',
+    allowFullScreenBanner: 'Allow full-screen alarms so wake screens appear over lockscreen',
+    allowBatteryBanner: 'Disable battery optimization so alarms never get frozen overnight',
+    lowVolumeBanner: (pct) => `Alarm volume is low (${pct}%)`,
+    allow: 'Allow',
+    raise: 'Raise',
+    updateReady: (v) => `Update ready: v${v}`,
+    downloadingVersion: (v, pct) => `Downloading v${v}... ${pct}%`,
+    installingVersion: (v) => `Installing v${v}...`,
+    update: 'Update',
+    toastArmedMulti: (n, r) => `Armed ${n} alarms (${r})`,
+    toastArmedSingle: (t) => `Alarm set for ${t}`,
+    toastCancelled: 'Alarms cancelled',
+    toastStopped: 'Alarm stopped',
+    toastUpToDate: 'Up to date',
+    toastUpToDateVer: (v) => `Up to date (v${v})`,
+    toastAllowInstalls: 'Allow installs from luna, then tap Update',
+    toastDownloadFailed: 'Update download failed',
+    toastTestScheduled: 'Test alarm in 3s',
+    toastShifted: (t) => `Shifted to ${t}`,
+    toastSnoozed: 'Snoozed 9m',
+
     language: 'Language',
-    heavySleeper: 'Backup Alarms',
-    singleAlarm: '1 alarm',
-    multiAlarmSummary: (n, g) => `${n} alarms · every ${g}m`,
-    alarmsToSet: 'How many alarms to set',
-    spacing: 'Time between alarms',
+    heavySleeper: 'Alarms',
+    alarmsToSet: 'Backup alarms',
+    spacing: 'Spacing',
     minShort: (m) => `${m} min`,
-    preview: 'Preview',
-    sleepSettings: 'Sleep Settings',
+    alarmRingtone: 'Alarm ringtone',
+    deviceDefault: 'Device default',
+    gradualFade: 'Gradual volume ramp (30s)',
+    lastAlarmDismiss: 'Last alarm dismiss',
+    dismissHold: 'Hold 2s',
+    dismissMath: 'Math',
+    testAlarm: 'Test alarm (3s)',
+    scheduleTitle: 'Repeating schedule',
+    scheduleOff: 'Off',
+    scheduleEnable: 'Auto-arm daily',
+    scheduleEnableSub: 'Arms your alarms automatically each day',
+    weekdaysLabel: 'Weekdays',
+    weekendsLabel: 'Weekends',
+    autoGuard: 'Auto-Guard',
+    autoSetTitle: 'Auto-set if forgotten',
+    autoSetSub: 'On charger + screen off',
+    bedtimeReminder: 'Bedtime reminder',
+    bedtimeReminderSub: 'Silent ping if no alarm set',
+    startCheckingAfter: 'Start checking after',
+    screenOffWait: 'Screen-off wait',
+    oledNightstand: 'OLED Nightstand',
+    silenceNotifs: 'Silence notifications',
+    silenceNotifsSub: 'Calls & alarms still ring',
+    allowDnd: 'Allow DND access',
+    toneChimes: 'Soft Chimes',
+    tonePulse: 'Warm Pulse',
+    toneRadar: 'Clear Beep',
+    testSound: 'Test sound',
+    sleepSettings: 'Sleep & Language',
     fallAsleepTime: 'Time to fall asleep',
     cycleLength: 'Sleep cycle length',
-    alarmTone: 'Nightstand alarm tone',
-    toneChimes: 'Chimes',
-    tonePulse: 'Pulse',
-    toneRadar: 'Radar',
-    gradualFade: 'Gradual 25s fade-in',
-    testSound: 'Test Alarm Sound',
     history: 'History',
     clear: 'Clear',
     noHistory: 'No sessions yet.',
-    wakeLockOn: 'Screen awake',
-    screenAwake: 'Screen awake',
-    bgAudio: 'Background audio',
-    alarmAt: (t) => `Alarm ${t}`,
-    remaining: (d) => `${d} left`,
-    tapToDim: 'Tap clock to dim',
-    brownNoise: 'Brown Noise',
-    plus10: '+10 min',
+    plannedVsActual: (p, a) => `Planned ${p} · Up ${a}`,
+    snoozeCount: (n) => `${n}x snooze`,
+    autoUpdate: 'Auto-update',
+    autoUpdateSub: 'Download new versions automatically',
+    checkForUpdates: 'Check for updates',
+    updateToVer: (v) => `Update to v${v}`,
+    downloadingPct: (pct) => `Downloading ${pct}%`,
+
     cancel: 'Cancel',
-    alarmTitle: 'Alarm',
+    alarmTitle: 'Wake up',
     endOfCycle: 'End of sleep cycle',
     soundPreview: 'Sound preview',
     snooze9m: 'Snooze 9m',
-    dismiss: 'Dismiss',
-    toastSettingMulti: (n, t) => `Setting ${n} alarms from ${t}...`,
-    toastSetProgress: (cur, tot, t) => `Set alarm ${cur}/${tot} (${t})`,
-    toastOpeningClock: (t) => `Opening Clock for ${t}`,
-    toastCopiedApk: (t) => `Copied ${t} · Use APK for Clock`,
-    toastSavedCal: (t) => `Saved ${t} calendar alert`,
-    toastSavedReminder: (t) => `Saved ${t} bedtime reminder`,
-    toastShifted: (t) => `Moved to ${t}`,
-    toastSnoozed: 'Snoozed 9m'
+    dismiss: 'Dismiss'
   },
+
   nl: {
-    navSleep: 'Nu Slapen',
-    navBedtime: 'Bedtijd',
     navSettings: 'Instellingen',
-    toSleepPill: (m) => `${m}m inslapen`,
-    alarmsShort: (n) => `${n} wekkers`,
-    asleepAround: (t) => `In slaap rond ${t}`,
-    latestWake: 'Uiterlijk wakker',
-    latestWakeSub: 'Kies beste cyclus voor deze tijd',
-    bestBefore: (t, c) => `Beste cyclus eindigt om ${t} (${c} cycli)`,
-    modeSleep: 'Slapen',
-    modeNap: 'Dutje',
-    wakeTimes: 'Wektijden',
-    napTimes: 'Dutje Wektijden',
-    cyclesUnit: (m) => `${m}m cycli`,
+    wakeAt: 'Wekker',
+    sleepNow: 'Nu slapen',
+    wakeUp: 'Wakker om',
+    wakeUpAt: 'Wakker om',
+    bedLabel: (t) => `Bed ${t}`,
     cycleCount: (c) => `${c} cycli`,
-    napDuration: (m) => `${m}m dutje`,
-    tagShort: 'Kort',
-    tagBalanced: 'Balans',
-    tagOptimal: 'Optimaal',
-    tagFull: 'Lang',
-    tagMicro: 'Micro',
-    tagPower: 'Power',
-    tagRefresh: 'Opfris',
-    tagFullNap: '1 cyclus',
-    tagBefore: (t) => `Voor ${t}`,
-    setAlarmSingle: (t) => `Zet Wekker · ${t}`,
-    setAlarmMulti: (n, t) => `Zet ${n} Wekkers · ${t}`,
-    armNightstand: (t) => `Nachtklok · ${t}`,
+    durShort: 'Kort',
+    durIdeal: 'Ideaal',
+    durLong: 'Lang',
+    alarmSummarySingle: (t) => `1 wekker · ${t}`,
+    alarmSummaryMulti: (n, r) => `${n} wekkers · ${r}`,
+    scheduleSummary: (wd, we) => `Schema · ${wd} / ${we}`,
+    activeLabel: 'Actief',
+    armedCancel: 'Actief · Annuleer',
+    setAlarm: 'Zet wekker',
+    setAlarms: 'Zet wekkers',
     nightstandMode: 'Nachtklok',
-    setInClock: 'Zet in Klok',
-    calendarAlert: 'Agenda',
-    wantToWakeAt: 'Ik wil wakker worden om',
-    includesFallAsleep: (m) => `Inclusief ${m}m om in slaap te vallen`,
-    optimalBedtime: 'Optimale Bedtijd',
-    nextBestBedtime: 'Beste Volgende Bedtijd',
-    forDurationCycles: (d, c) => `${d} (${c} cycli)`,
-    bedtimeHint: (b, w) => `Ga om ${b} naar bed om fris wakker te worden om ${w}.`,
-    lastCaffeine: (t) => `Laatste cafeïne ${t}`,
-    allBedtimes: 'Alle Bedtijden',
-    wakeLabel: (t) => `Wakker ${t}`,
-    setWakeAlarmSingle: (t) => `Zet ${t} Wekker`,
-    setWakeAlarmMulti: (n, t) => `Zet ${n} Wekkers (${t})`,
-    remindAt: (t) => `Herinner om ${t}`,
-    goNow: 'Nu',
+    goNow: 'nu',
     inTime: (d) => `over ${d}`,
     agoTime: (d) => `${d} geleden`,
+    tagShort: 'Kort',
+    tagBalanced: 'Balans',
+    tagOptimal: 'Ideaal',
+    tagFull: 'Lang',
+
+    alarmRinging: 'Wekker gaat af',
+    stop: 'Stop',
+    allowFullScreenBanner: 'Sta volledig scherm toe zodat wekkers over het vergrendelscherm verschijnen',
+    allowBatteryBanner: 'Schakel batterijbeperking uit zodat wekkers betrouwbaar blijven',
+    lowVolumeBanner: (pct) => `Wekkervolume is laag (${pct}%)`,
+    allow: 'Toestaan',
+    raise: 'Verhoog',
+    updateReady: (v) => `Update klaar: v${v}`,
+    downloadingVersion: (v, pct) => `Downloaden v${v}... ${pct}%`,
+    installingVersion: (v) => `Installeren v${v}...`,
+    update: 'Update',
+    toastArmedMulti: (n, r) => `${n} wekkers gezet (${r})`,
+    toastArmedSingle: (t) => `Wekker gezet op ${t}`,
+    toastCancelled: 'Wekkers geannuleerd',
+    toastStopped: 'Wekker gestopt',
+    toastUpToDate: 'Up-to-date',
+    toastUpToDateVer: (v) => `Up-to-date (v${v})`,
+    toastAllowInstalls: 'Sta installaties vanuit luna toe en tik nogmaals op Update',
+    toastDownloadFailed: 'Downloaden mislukt',
+    toastTestScheduled: 'Testwekker over 3s',
+    toastShifted: (t) => `Verzet naar ${t}`,
+    toastSnoozed: '9m gesnoozed',
+
     language: 'Taal',
-    heavySleeper: 'Extra Wekkers',
-    singleAlarm: '1 wekker',
-    multiAlarmSummary: (n, g) => `${n} wekkers · elke ${g}m`,
-    alarmsToSet: 'Aantal wekkers om te zetten',
-    spacing: 'Tijd tussen wekkers',
+    heavySleeper: 'Wekkers',
+    alarmsToSet: 'Extra wekkers',
+    spacing: 'Tussenpoos',
     minShort: (m) => `${m} min`,
-    preview: 'Voorbeeld',
-    sleepSettings: 'Slaapinstellingen',
+    alarmRingtone: 'Wekkergeluid',
+    deviceDefault: 'Standaard apparaat',
+    gradualFade: 'Langzaam harder (30s)',
+    lastAlarmDismiss: 'Laatste wekker stoppen',
+    dismissHold: '2s vasthouden',
+    dismissMath: 'Rekensom',
+    testAlarm: 'Test wekker (3s)',
+    scheduleTitle: 'Herhalend schema',
+    scheduleOff: 'Uit',
+    scheduleEnable: 'Dagelijks automatisch',
+    scheduleEnableSub: 'Zet je wekkers elke dag automatisch aan',
+    weekdaysLabel: 'Werkdagen',
+    weekendsLabel: 'Weekend',
+    autoGuard: 'Auto-Guard',
+    autoSetTitle: 'Automatisch bij vergeten',
+    autoSetSub: 'Aan lader + scherm uit',
+    bedtimeReminder: 'Bedtijdherinnering',
+    bedtimeReminderSub: 'Stille melding als er geen wekker staat',
+    startCheckingAfter: 'Controleren vanaf',
+    screenOffWait: 'Wachttijd scherm uit',
+    oledNightstand: 'OLED Nachtklok',
+    silenceNotifs: 'Meldingen dempen',
+    silenceNotifsSub: 'Oproepen & wekkers blijven hoorbaar',
+    allowDnd: 'Niet storen toestaan',
+    toneChimes: 'Zachte Klanken',
+    tonePulse: 'Warme Puls',
+    toneRadar: 'Heldere Piep',
+    testSound: 'Test geluid',
+    sleepSettings: 'Slaap & Taal',
     fallAsleepTime: 'Inslaaptijd',
     cycleLength: 'Duur slaapcyclus',
-    alarmTone: 'Nachtklok wekkergeluid',
-    toneChimes: 'Klanken',
-    tonePulse: 'Puls',
-    toneRadar: 'Radar',
-    gradualFade: 'Rustig opbouwen (25s)',
-    testSound: 'Test Wekkergeluid',
     history: 'Geschiedenis',
     clear: 'Wissen',
     noHistory: 'Nog geen sessies.',
-    wakeLockOn: 'Scherm actief',
-    screenAwake: 'Scherm actief',
-    bgAudio: 'Achtergrondaudio',
-    alarmAt: (t) => `Wekker ${t}`,
-    remaining: (d) => `Nog ${d}`,
-    tapToDim: 'Tik op klok om te dimmen',
-    brownNoise: 'Bruine Ruis',
-    plus10: '+10 min',
-    cancel: 'Annuleren',
-    alarmTitle: 'Wekker',
-    endOfCycle: 'Einde van slaapcyclus',
+    plannedVsActual: (p, a) => `Gepland ${p} · Op ${a}`,
+    snoozeCount: (n) => `${n}x snooze`,
+    autoUpdate: 'Automatisch updaten',
+    autoUpdateSub: 'Nieuwe versies automatisch downloaden',
+    checkForUpdates: 'Zoek updates',
+    updateToVer: (v) => `Update naar v${v}`,
+    downloadingPct: (pct) => `Downloaden ${pct}%`,
+
+    cancel: 'Annuleer',
+    alarmTitle: 'Wakker worden',
+    endOfCycle: 'Einde slaapcyclus',
     soundPreview: 'Geluidstest',
-    snooze9m: 'Sluimer 9m',
-    dismiss: 'Stoppen',
-    toastSettingMulti: (n, t) => `${n} wekkers instellen vanaf ${t}...`,
-    toastSetProgress: (cur, tot, t) => `Wekker ${cur}/${tot} (${t}) gezet`,
-    toastOpeningClock: (t) => `Klok openen voor ${t}`,
-    toastCopiedApk: (t) => `${t} gekopieerd · Gebruik APK`,
-    toastSavedCal: (t) => `Agendamelding ${t} opgeslagen`,
-    toastSavedReminder: (t) => `Bedtijdmelding ${t} opgeslagen`,
-    toastShifted: (t) => `Verzet naar ${t}`,
-    toastSnoozed: 'Gesluimerd (9m)'
+    snooze9m: 'Snooze 9m',
+    dismiss: 'Stoppen'
   },
+
   de: {
-    navSleep: 'Schlafen',
-    navBedtime: 'Bettzeit',
-    navSettings: 'Optionen',
-    toSleepPill: (m) => `${m}m Einschlafzeit`,
-    alarmsShort: (n) => `${n} Wecker`,
-    asleepAround: (t) => `Schläft ca. um ${t}`,
-    latestWake: 'Spätestens wach',
-    latestWakeSub: 'Bester Zyklus vor dieser Zeit',
-    bestBefore: (t, c) => `Bester Zyklus endet um ${t} (${c} Zyklen)`,
-    modeSleep: 'Schlaf',
-    modeNap: 'Nickerchen',
-    wakeTimes: 'Weckzeiten',
-    napTimes: 'Nickerchen-Zeiten',
-    cyclesUnit: (m) => `${m}m Zyklen`,
+    navSettings: 'Einstellungen',
+    wakeAt: 'Weckzeit',
+    sleepNow: 'Jetzt schlafen',
+    wakeUp: 'Aufwachen',
+    wakeUpAt: 'Aufwachen um',
+    bedLabel: (t) => `Bett ${t}`,
     cycleCount: (c) => `${c} Zyklen`,
-    napDuration: (m) => `${m}m Pause`,
-    tagShort: 'Kurz',
-    tagBalanced: 'Ausgewogen',
-    tagOptimal: 'Optimal',
-    tagFull: 'Lang',
-    tagMicro: 'Mikro',
-    tagPower: 'Power',
-    tagRefresh: 'Frisch',
-    tagFullNap: '1 Zyklus',
-    tagBefore: (t) => `Vor ${t}`,
-    setAlarmSingle: (t) => `Wecker stellen · ${t}`,
-    setAlarmMulti: (n, t) => `${n} Wecker stellen · ${t}`,
-    armNightstand: (t) => `Nachtmodus · ${t}`,
+    durShort: 'Kurz',
+    durIdeal: 'Ideal',
+    durLong: 'Lang',
+    alarmSummarySingle: (t) => `1 Wecker · ${t}`,
+    alarmSummaryMulti: (n, r) => `${n} Wecker · ${r}`,
+    scheduleSummary: (wd, we) => `Zeitplan · ${wd} / ${we}`,
+    activeLabel: 'Aktiv',
+    armedCancel: 'Aktiv · Abbrechen',
+    setAlarm: 'Wecker stellen',
+    setAlarms: 'Wecker stellen',
     nightstandMode: 'Nachtmodus',
-    setInClock: 'In Uhr stellen',
-    calendarAlert: 'Kalender',
-    wantToWakeAt: 'Ich möchte aufwachen um',
-    includesFallAsleep: (m) => `Inkl. ${m}m Einschlafzeit`,
-    optimalBedtime: 'Optimale Bettzeit',
-    nextBestBedtime: 'Nächste beste Bettzeit',
-    forDurationCycles: (d, c) => `${d} (${c} Zyklen)`,
-    bedtimeHint: (b, w) => `Geh um ${b} ins Bett, um um ${w} ausgeruht aufzuwachen.`,
-    lastCaffeine: (t) => `Letztes Koffein ${t}`,
-    allBedtimes: 'Alle Bettzeiten',
-    wakeLabel: (t) => `Wach ${t}`,
-    setWakeAlarmSingle: (t) => `Wecker ${t}`,
-    setWakeAlarmMulti: (n, t) => `${n} Wecker (${t})`,
-    remindAt: (t) => `Erinnern ${t}`,
-    goNow: 'Jetzt',
+    goNow: 'jetzt',
     inTime: (d) => `in ${d}`,
     agoTime: (d) => `vor ${d}`,
+    tagShort: 'Kurz',
+    tagBalanced: 'Ausgewogen',
+    tagOptimal: 'Ideal',
+    tagFull: 'Lang',
+
+    alarmRinging: 'Wecker klingelt',
+    stop: 'Stopp',
+    allowFullScreenBanner: 'Vollbild-Wecker erlauben, damit der Sperrbildschirm geweckt wird',
+    allowBatteryBanner: 'Akku-Optimierung deaktivieren für zuverlässige Wecker',
+    lowVolumeBanner: (pct) => `Weckerlautstärke ist niedrig (${pct}%)`,
+    allow: 'Erlauben',
+    raise: 'Erhöhen',
+    updateReady: (v) => `Update bereit: v${v}`,
+    downloadingVersion: (v, pct) => `Lade v${v}... ${pct}%`,
+    installingVersion: (v) => `Installiere v${v}...`,
+    update: 'Update',
+    toastArmedMulti: (n, r) => `${n} Wecker gestellt (${r})`,
+    toastArmedSingle: (t) => `Wecker gestellt für ${t}`,
+    toastCancelled: 'Wecker abgebrochen',
+    toastStopped: 'Wecker gestoppt',
+    toastUpToDate: 'Aktuell',
+    toastUpToDateVer: (v) => `Aktuell (v${v})`,
+    toastAllowInstalls: 'Installationen aus luna erlauben und erneut auf Update tippen',
+    toastDownloadFailed: 'Download fehlgeschlagen',
+    toastTestScheduled: 'Testwecker in 3s',
+    toastShifted: (t) => `Verschoben auf ${t}`,
+    toastSnoozed: '9m Schlummern',
+
     language: 'Sprache',
-    heavySleeper: 'Mehrere Wecker',
-    singleAlarm: '1 Wecker',
-    multiAlarmSummary: (n, g) => `${n} Wecker · alle ${g}m`,
-    alarmsToSet: 'Anzahl der Wecker',
-    spacing: 'Abstand zwischen Weckern',
-    minShort: (m) => `${m} Min`,
-    preview: 'Vorschau',
-    sleepSettings: 'Schlafeinstellungen',
+    heavySleeper: 'Wecker',
+    alarmsToSet: 'Zusätzliche Wecker',
+    spacing: 'Abstand',
+    minShort: (m) => `${m} Min.`,
+    alarmRingtone: 'Weckton',
+    deviceDefault: 'Gerätestandard',
+    gradualFade: 'Sanft ansteigend (30s)',
+    lastAlarmDismiss: 'Letzten Wecker stoppen',
+    dismissHold: '2s halten',
+    dismissMath: 'Mathe',
+    testAlarm: 'Wecker testen (3s)',
+    scheduleTitle: 'Zeitplan',
+    scheduleOff: 'Aus',
+    scheduleEnable: 'Täglich automatisch',
+    scheduleEnableSub: 'Stellt deine Wecker jeden Tag automatisch',
+    weekdaysLabel: 'Werktags',
+    weekendsLabel: 'Wochenende',
+    autoGuard: 'Auto-Guard',
+    autoSetTitle: 'Automatisch bei Vergessen',
+    autoSetSub: 'Am Ladegerät + Bildschirm aus',
+    bedtimeReminder: 'Schlafenszeit-Hinweis',
+    bedtimeReminderSub: 'Stille Nachricht ohne Wecker',
+    startCheckingAfter: 'Prüfen ab',
+    screenOffWait: 'Wartezeit',
+    oledNightstand: 'OLED Nachtuhr',
+    silenceNotifs: 'Benachrichtigungen stumm',
+    silenceNotifsSub: 'Anrufe & Wecker klingeln weiter',
+    allowDnd: 'Bitte nicht stören erlauben',
+    toneChimes: 'Sanfte Klänge',
+    tonePulse: 'Warmer Puls',
+    toneRadar: 'Klarer Ton',
+    testSound: 'Ton testen',
+    sleepSettings: 'Schlaf & Sprache',
     fallAsleepTime: 'Einschlafzeit',
     cycleLength: 'Zykluslänge',
-    alarmTone: 'Nachtmodus-Ton',
-    toneChimes: 'Klänge',
-    tonePulse: 'Puls',
-    toneRadar: 'Radar',
-    gradualFade: 'Sanft lauter (25s)',
-    testSound: 'Weckton testen',
     history: 'Verlauf',
     clear: 'Löschen',
     noHistory: 'Noch keine Einträge.',
-    wakeLockOn: 'Display aktiv',
-    screenAwake: 'Display aktiv',
-    bgAudio: 'Hintergrundaudio',
-    alarmAt: (t) => `Wecker ${t}`,
-    remaining: (d) => `Noch ${d}`,
-    tapToDim: 'Zum Dimmen tippen',
-    brownNoise: 'Braunes Rauschen',
-    plus10: '+10 Min',
+    plannedVsActual: (p, a) => `Geplant ${p} · Wach ${a}`,
+    snoozeCount: (n) => `${n}x Schlummern`,
+    autoUpdate: 'Auto-Update',
+    autoUpdateSub: 'Neue Versionen automatisch laden',
+    checkForUpdates: 'Nach Updates suchen',
+    updateToVer: (v) => `Auf v${v} aktualisieren`,
+    downloadingPct: (pct) => `Lade ${pct}%`,
+
     cancel: 'Abbrechen',
-    alarmTitle: 'Wecker',
-    endOfCycle: 'Ende des Schlafzyklus',
+    alarmTitle: 'Aufwachen',
+    endOfCycle: 'Zyklusende',
     soundPreview: 'Tonvorschau',
-    snooze9m: 'Schlummern 9m',
-    dismiss: 'Aus',
-    toastSettingMulti: (n, t) => `Stelle ${n} Wecker ab ${t}...`,
-    toastSetProgress: (cur, tot, t) => `Wecker ${cur}/${tot} (${t})`,
-    toastOpeningClock: (t) => `Uhr öffnen für ${t}`,
-    toastCopiedApk: (t) => `${t} kopiert · APK nutzen`,
-    toastSavedCal: (t) => `Kalender ${t} gespeichert`,
-    toastSavedReminder: (t) => `Erinnerung ${t} gespeichert`,
-    toastShifted: (t) => `Verschoben auf ${t}`,
-    toastSnoozed: '9m schlummern'
+    snooze9m: '9m Schlummern',
+    dismiss: 'Aus'
   },
+
   fr: {
-    navSleep: 'Dormir',
-    navBedtime: 'Coucher',
     navSettings: 'Réglages',
-    toSleepPill: (m) => `${m}m endorm.`,
-    alarmsShort: (n) => `${n} alarmes`,
-    asleepAround: (t) => `Endormi vers ${t}`,
-    latestWake: 'Réveil max',
-    latestWakeSub: 'Meilleur cycle avant cette heure',
-    bestBefore: (t, c) => `Fin du cycle à ${t} (${c} cycles)`,
-    modeSleep: 'Nuit',
-    modeNap: 'Sieste',
-    wakeTimes: 'Heures de réveil',
-    napTimes: 'Réveil sieste',
-    cyclesUnit: (m) => `cycles ${m}m`,
+    wakeAt: 'Réveil',
+    sleepNow: 'Dormir',
+    wakeUp: 'Réveil',
+    wakeUpAt: 'Réveil à',
+    bedLabel: (t) => `Coucher ${t}`,
     cycleCount: (c) => `${c} cycles`,
-    napDuration: (m) => `sieste ${m}m`,
-    tagShort: 'Court',
-    tagBalanced: 'Équilibré',
-    tagOptimal: 'Optimal',
-    tagFull: 'Complet',
-    tagMicro: 'Micro',
-    tagPower: 'Flash',
-    tagRefresh: 'Repos',
-    tagFullNap: '1 cycle',
-    tagBefore: (t) => `Avant ${t}`,
-    setAlarmSingle: (t) => `Régler l'alarme · ${t}`,
-    setAlarmMulti: (n, t) => `Régler ${n} alarmes · ${t}`,
-    armNightstand: (t) => `Veilleuse · ${t}`,
-    nightstandMode: 'Veilleuse',
-    setInClock: 'Horloge',
-    calendarAlert: 'Calendrier',
-    wantToWakeAt: 'Je veux me réveiller à',
-    includesFallAsleep: (m) => `Inclut ${m}m pour s'endormir`,
-    optimalBedtime: 'Heure de coucher idéale',
-    nextBestBedtime: 'Prochain bon moment',
-    forDurationCycles: (d, c) => `${d} (${c} cycles)`,
-    bedtimeHint: (b, w) => `Couchez-vous à ${b} pour vous réveiller en forme à ${w}.`,
-    lastCaffeine: (t) => `Dernière caféine ${t}`,
-    allBedtimes: 'Heures de coucher',
-    wakeLabel: (t) => `Réveil ${t}`,
-    setWakeAlarmSingle: (t) => `Alarme ${t}`,
-    setWakeAlarmMulti: (n, t) => `${n} alarmes (${t})`,
-    remindAt: (t) => `Rappel à ${t}`,
-    goNow: 'Maintenant',
+    durShort: 'Court',
+    durIdeal: 'Idéal',
+    durLong: 'Long',
+    alarmSummarySingle: (t) => `1 alarme · ${t}`,
+    alarmSummaryMulti: (n, r) => `${n} alarmes · ${r}`,
+    scheduleSummary: (wd, we) => `Planning · ${wd} / ${we}`,
+    activeLabel: 'Actif',
+    armedCancel: 'Actif · Annuler',
+    setAlarm: 'Activer alarme',
+    setAlarms: 'Activer alarmes',
+    nightstandMode: 'Mode nuit',
+    goNow: 'maintenant',
     inTime: (d) => `dans ${d}`,
     agoTime: (d) => `il y a ${d}`,
+    tagShort: 'Court',
+    tagBalanced: 'Équilibré',
+    tagOptimal: 'Idéal',
+    tagFull: 'Long',
+
+    alarmRinging: 'Alarme en cours',
+    stop: 'Arrêter',
+    allowFullScreenBanner: 'Autoriser le plein écran pour afficher le réveil sur écran verrouillé',
+    allowBatteryBanner: 'Désactiver la restriction batterie pour des alarmes fiables',
+    lowVolumeBanner: (pct) => `Volume alarme bas (${pct}%)`,
+    allow: 'Autoriser',
+    raise: 'Monter',
+    updateReady: (v) => `Mise à jour prête : v${v}`,
+    downloadingVersion: (v, pct) => `Téléchargement v${v}... ${pct}%`,
+    installingVersion: (v) => `Installation v${v}...`,
+    update: 'Mettre à jour',
+    toastArmedMulti: (n, r) => `${n} alarmes activées (${r})`,
+    toastArmedSingle: (t) => `Alarme réglée pour ${t}`,
+    toastCancelled: 'Alarmes annulées',
+    toastStopped: 'Alarme arrêtée',
+    toastUpToDate: 'À jour',
+    toastUpToDateVer: (v) => `À jour (v${v})`,
+    toastAllowInstalls: 'Autorisez les installations depuis luna puis relancez',
+    toastDownloadFailed: 'Échec du téléchargement',
+    toastTestScheduled: 'Test alarme dans 3s',
+    toastShifted: (t) => `Décalé à ${t}`,
+    toastSnoozed: 'Répétition 9m',
+
     language: 'Langue',
-    heavySleeper: 'Alarmes multiples',
-    singleAlarm: '1 alarme',
-    multiAlarmSummary: (n, g) => `${n} alarmes · toutes les ${g}m`,
-    alarmsToSet: "Nombre d'alarmes",
+    heavySleeper: 'Alarmes',
+    alarmsToSet: 'Alarmes de secours',
     spacing: 'Intervalle',
     minShort: (m) => `${m} min`,
-    preview: 'Aperçu',
-    sleepSettings: 'Paramètres',
-    fallAsleepTime: "Temps d'endormissement",
-    cycleLength: 'Durée du cycle',
-    alarmTone: 'Sonnerie veilleuse',
-    toneChimes: 'Carillon',
+    alarmRingtone: 'Sonnerie alarme',
+    deviceDefault: 'Par défaut',
+    gradualFade: 'Volume progressif (30s)',
+    lastAlarmDismiss: 'Arrêt dernière alarme',
+    dismissHold: 'Maintenir 2s',
+    dismissMath: 'Calcul',
+    testAlarm: 'Tester alarme (3s)',
+    scheduleTitle: 'Planning répété',
+    scheduleOff: 'Off',
+    scheduleEnable: 'Activer chaque jour',
+    scheduleEnableSub: 'Programme automatiquement vos alarmes',
+    weekdaysLabel: 'Semaine',
+    weekendsLabel: 'Week-end',
+    autoGuard: 'Auto-Guard',
+    autoSetTitle: 'Auto-réveil si oublié',
+    autoSetSub: 'En charge + écran éteint',
+    bedtimeReminder: 'Rappel coucher',
+    bedtimeReminderSub: 'Alerte discrète sans alarme',
+    startCheckingAfter: 'Vérifier après',
+    screenOffWait: 'Délai écran éteint',
+    oledNightstand: 'Horloge OLED',
+    silenceNotifs: 'Couper notifications',
+    silenceNotifsSub: 'Appels et alarmes actifs',
+    allowDnd: 'Autoriser Ne pas déranger',
+    toneChimes: 'Carillon doux',
     tonePulse: 'Impulsion',
-    toneRadar: 'Radar',
-    gradualFade: 'Volume progressif (25s)',
+    toneRadar: 'Bip clair',
     testSound: 'Tester le son',
+    sleepSettings: 'Sommeil & Langue',
+    fallAsleepTime: 'Temps d’endormissement',
+    cycleLength: 'Durée d’un cycle',
     history: 'Historique',
     clear: 'Effacer',
     noHistory: 'Aucune session.',
-    wakeLockOn: 'Écran actif',
-    screenAwake: 'Écran actif',
-    bgAudio: 'Audio en arrière-plan',
-    alarmAt: (t) => `Alarme ${t}`,
-    remaining: (d) => `${d} restant`,
-    tapToDim: "Appuyer pour assombrir",
-    brownNoise: 'Bruit brun',
-    plus10: '+10 min',
+    plannedVsActual: (p, a) => `Prévu ${p} · Levé ${a}`,
+    snoozeCount: (n) => `${n}x snooze`,
+    autoUpdate: 'Mise à jour auto',
+    autoUpdateSub: 'Télécharger automatiquement',
+    checkForUpdates: 'Vérifier les mises à jour',
+    updateToVer: (v) => `Passer à v${v}`,
+    downloadingPct: (pct) => `Téléchargement ${pct}%`,
+
     cancel: 'Annuler',
-    alarmTitle: 'Alarme',
+    alarmTitle: 'Réveil',
     endOfCycle: 'Fin du cycle',
     soundPreview: 'Aperçu sonore',
     snooze9m: 'Répéter 9m',
-    dismiss: 'Arrêter',
-    toastSettingMulti: (n, t) => `Création de ${n} alarmes dès ${t}...`,
-    toastSetProgress: (cur, tot, t) => `Alarme ${cur}/${tot} (${t})`,
-    toastOpeningClock: (t) => `Ouverture Horloge (${t})`,
-    toastCopiedApk: (t) => `${t} copié · APK requis`,
-    toastSavedCal: (t) => `Alerte ${t} enregistrée`,
-    toastSavedReminder: (t) => `Rappel ${t} enregistré`,
-    toastShifted: (t) => `Décalé à ${t}`,
-    toastSnoozed: 'Répétition 9m'
+    dismiss: 'Arrêter'
   },
+
   es: {
-    navSleep: 'Dormir',
-    navBedtime: 'Acostarse',
     navSettings: 'Ajustes',
-    toSleepPill: (m) => `${m}m dormir`,
-    alarmsShort: (n) => `${n} alarmas`,
-    asleepAround: (t) => `Dormido sobre las ${t}`,
-    latestWake: 'Despertar máx.',
-    latestWakeSub: 'Mejor ciclo antes de esta hora',
-    bestBefore: (t, c) => `Mejor ciclo termina a las ${t} (${c} ciclos)`,
-    modeSleep: 'Dormir',
-    modeNap: 'Siesta',
-    wakeTimes: 'Horas de despertar',
-    napTimes: 'Despertar siesta',
-    cyclesUnit: (m) => `ciclos ${m}m`,
+    wakeAt: 'Despertar',
+    sleepNow: 'Dormir ya',
+    wakeUp: 'Despertar',
+    wakeUpAt: 'Despertar a las',
+    bedLabel: (t) => `Dormir ${t}`,
     cycleCount: (c) => `${c} ciclos`,
-    napDuration: (m) => `siesta ${m}m`,
-    tagShort: 'Corto',
-    tagBalanced: 'Equilibrado',
-    tagOptimal: 'Óptimo',
-    tagFull: 'Completo',
-    tagMicro: 'Micro',
-    tagPower: 'Rápida',
-    tagRefresh: 'Descanso',
-    tagFullNap: '1 ciclo',
-    tagBefore: (t) => `Antes ${t}`,
-    setAlarmSingle: (t) => `Poner alarma · ${t}`,
-    setAlarmMulti: (n, t) => `Poner ${n} alarmas · ${t}`,
-    armNightstand: (t) => `Modo noche · ${t}`,
+    durShort: 'Corto',
+    durIdeal: 'Ideal',
+    durLong: 'Largo',
+    alarmSummarySingle: (t) => `1 alarma · ${t}`,
+    alarmSummaryMulti: (n, r) => `${n} alarmas · ${r}`,
+    scheduleSummary: (wd, we) => `Horario · ${wd} / ${we}`,
+    activeLabel: 'Activa',
+    armedCancel: 'Activa · Cancelar',
+    setAlarm: 'Poner alarma',
+    setAlarms: 'Poner alarmas',
     nightstandMode: 'Modo noche',
-    setInClock: 'En Reloj',
-    calendarAlert: 'Calendario',
-    wantToWakeAt: 'Quiero despertar a las',
-    includesFallAsleep: (m) => `Incluye ${m}m para conciliar el sueño`,
-    optimalBedtime: 'Hora óptima para dormir',
-    nextBestBedtime: 'Siguiente mejor hora',
-    forDurationCycles: (d, c) => `${d} (${c} ciclos)`,
-    bedtimeHint: (b, w) => `Acuéstate a las ${b} para despertar descansado a las ${w}.`,
-    lastCaffeine: (t) => `Última cafeína ${t}`,
-    allBedtimes: 'Horas para dormir',
-    wakeLabel: (t) => `Despertar ${t}`,
-    setWakeAlarmSingle: (t) => `Alarma ${t}`,
-    setWakeAlarmMulti: (n, t) => `${n} alarmas (${t})`,
-    remindAt: (t) => `Recordar ${t}`,
-    goNow: 'Ahora',
+    goNow: 'ahora',
     inTime: (d) => `en ${d}`,
     agoTime: (d) => `hace ${d}`,
+    tagShort: 'Corto',
+    tagBalanced: 'Equilibrado',
+    tagOptimal: 'Ideal',
+    tagFull: 'Largo',
+
+    alarmRinging: 'Alarma sonando',
+    stop: 'Parar',
+    allowFullScreenBanner: 'Permite pantalla completa para mostrar la alarma sobre el bloqueo',
+    allowBatteryBanner: 'Desactiva el límite de batería para que las alarmas no se congelen',
+    lowVolumeBanner: (pct) => `Volumen de alarma bajo (${pct}%)`,
+    allow: 'Permitir',
+    raise: 'Subir',
+    updateReady: (v) => `Actualización lista: v${v}`,
+    downloadingVersion: (v, pct) => `Descargando v${v}... ${pct}%`,
+    installingVersion: (v) => `Instalando v${v}...`,
+    update: 'Actualizar',
+    toastArmedMulti: (n, r) => `${n} alarmas activadas (${r})`,
+    toastArmedSingle: (t) => `Alarma puesta para las ${t}`,
+    toastCancelled: 'Alarmas canceladas',
+    toastStopped: 'Alarma detenida',
+    toastUpToDate: 'Al día',
+    toastUpToDateVer: (v) => `Al día (v${v})`,
+    toastAllowInstalls: 'Permite instalaciones desde luna y pulsa Actualizar',
+    toastDownloadFailed: 'Error al descargar',
+    toastTestScheduled: 'Alarma de prueba en 3s',
+    toastShifted: (t) => `Movido a ${t}`,
+    toastSnoozed: 'Pospuesto 9m',
+
     language: 'Idioma',
-    heavySleeper: 'Alarmas extra',
-    singleAlarm: '1 alarma',
-    multiAlarmSummary: (n, g) => `${n} alarmas · cada ${g}m`,
-    alarmsToSet: 'Cantidad de alarmas',
+    heavySleeper: 'Alarmas',
+    alarmsToSet: 'Alarmas extra',
     spacing: 'Intervalo',
     minShort: (m) => `${m} min`,
-    preview: 'Vista previa',
-    sleepSettings: 'Ajustes de sueño',
-    fallAsleepTime: 'Tiempo para dormirse',
-    cycleLength: 'Duración del ciclo',
-    alarmTone: 'Tono modo noche',
+    alarmRingtone: 'Tono de alarma',
+    deviceDefault: 'Predeterminado',
+    gradualFade: 'Volumen gradual (30s)',
+    lastAlarmDismiss: 'Apagar última alarma',
+    dismissHold: 'Mantener 2s',
+    dismissMath: 'Cálculo',
+    testAlarm: 'Probar alarma (3s)',
+    scheduleTitle: 'Horario repetido',
+    scheduleOff: 'Off',
+    scheduleEnable: 'Activar cada día',
+    scheduleEnableSub: 'Programa tus alarmas automáticamente',
+    weekdaysLabel: 'Entre semana',
+    weekendsLabel: 'Fin de semana',
+    autoGuard: 'Auto-Guard',
+    autoSetTitle: 'Auto-alarma si olvidas',
+    autoSetSub: 'Cargando + pantalla apagada',
+    bedtimeReminder: 'Recordatorio',
+    bedtimeReminderSub: 'Aviso silencioso sin alarma',
+    startCheckingAfter: 'Revisar desde',
+    screenOffWait: 'Espera pantalla apagada',
+    oledNightstand: 'Modo noche OLED',
+    silenceNotifs: 'Silenciar notificaciones',
+    silenceNotifsSub: 'Llamadas y alarmas suenan',
+    allowDnd: 'Permitir No molestar',
     toneChimes: 'Campanas',
     tonePulse: 'Pulso',
-    toneRadar: 'Radar',
-    gradualFade: 'Subida gradual (25s)',
+    toneRadar: 'Tono claro',
     testSound: 'Probar sonido',
+    sleepSettings: 'Sueño e Idioma',
+    fallAsleepTime: 'Tiempo para dormirse',
+    cycleLength: 'Duración del ciclo',
     history: 'Historial',
     clear: 'Borrar',
     noHistory: 'Sin sesiones aún.',
-    wakeLockOn: 'Pantalla activa',
-    screenAwake: 'Pantalla activa',
-    bgAudio: 'Audio en segundo plano',
-    alarmAt: (t) => `Alarma ${t}`,
-    remaining: (d) => `Faltan ${d}`,
-    tapToDim: 'Toca el reloj para atenuar',
-    brownNoise: 'Ruido marrón',
-    plus10: '+10 min',
+    plannedVsActual: (p, a) => `Previsto ${p} · Arriba ${a}`,
+    snoozeCount: (n) => `${n}x posp.`,
+    autoUpdate: 'Auto-actualizar',
+    autoUpdateSub: 'Descargar nuevas versiones automáticamente',
+    checkForUpdates: 'Buscar actualizaciones',
+    updateToVer: (v) => `Actualizar a v${v}`,
+    downloadingPct: (pct) => `Descargando ${pct}%`,
+
     cancel: 'Cancelar',
-    alarmTitle: 'Alarma',
+    alarmTitle: 'Despertar',
     endOfCycle: 'Fin del ciclo',
     soundPreview: 'Prueba de sonido',
     snooze9m: 'Posponer 9m',
-    dismiss: 'Apagar',
-    toastSettingMulti: (n, t) => `Creando ${n} alarmas desde ${t}...`,
-    toastSetProgress: (cur, tot, t) => `Alarma ${cur}/${tot} (${t})`,
-    toastOpeningClock: (t) => `Abriendo Reloj (${t})`,
-    toastCopiedApk: (t) => `${t} copiado · Usa la APK`,
-    toastSavedCal: (t) => `Alerta ${t} guardada`,
-    toastSavedReminder: (t) => `Recordatorio ${t} guardado`,
-    toastShifted: (t) => `Movido a ${t}`,
-    toastSnoozed: 'Pospuesto 9m'
+    dismiss: 'Apagar'
   }
 };
 
 export function detectLang(): Lang {
+  if (typeof navigator === 'undefined') return 'en';
   const raw = (navigator.language || 'en').slice(0, 2).toLowerCase();
   if (raw === 'nl' || raw === 'de' || raw === 'fr' || raw === 'es') return raw;
   return 'en';

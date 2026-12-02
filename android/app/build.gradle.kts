@@ -1,7 +1,16 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val pkgJson = JsonSlurper().parse(rootProject.file("../package.json")) as Map<*, *>
+val appVersionName = pkgJson["version"] as String
+val versionParts = appVersionName.split(".").map { it.toIntOrNull() ?: 0 }
+val appVersionCode = (versionParts.getOrElse(0) { 1 } * 10000) +
+    (versionParts.getOrElse(1) { 0 } * 100) +
+    versionParts.getOrElse(2) { 0 }
 
 android {
     namespace = "dev.jarno.luna"
@@ -11,8 +20,8 @@ android {
         applicationId = "dev.jarno.luna"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.3.1"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     signingConfigs {

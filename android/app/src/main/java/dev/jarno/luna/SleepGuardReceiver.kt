@@ -1,6 +1,7 @@
 package dev.jarno.luna
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,6 +18,7 @@ import java.util.Calendar
 class SleepGuardReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_GUARD_CHECK = "dev.jarno.luna.ACTION_GUARD_CHECK"
+        const val ACTION_SCHEDULE_CHECK = "dev.jarno.luna.ACTION_SCHEDULE_CHECK"
         const val ACTION_AUTO_ALARM_RING = "dev.jarno.luna.ACTION_AUTO_ALARM_RING"
         const val ACTION_CANCEL_AUTO_ALARM = "dev.jarno.luna.ACTION_CANCEL_AUTO_ALARM"
         const val ACTION_QUICK_SET_OPTIMAL = "dev.jarno.luna.ACTION_QUICK_SET_OPTIMAL"
@@ -28,7 +30,10 @@ class SleepGuardReceiver : BroadcastReceiver() {
         const val CHANNEL_GUARD = "luna_guard_channel"
         const val CHANNEL_ALARM = "luna_alarm_channel_v2"
         private const val REQ_GUARD_CHECK = 4001
+        private const val REQ_SCHEDULE_CHECK = 4002
         private const val REQ_ALARM_BASE = 5000
+        const val REQ_SNOOZE = 5900
+        const val REQ_TEST = 5950
         private const val NOTIF_REMINDER_ID = 7001
         private const val NOTIF_AUTO_SET_ID = 7002
         const val NOTIF_RINGING_ID = 7003
@@ -46,7 +51,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL_ALARM, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
                         description = "Wake-up alarms"
-                        lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                         setBypassDnd(true)
                         setSound(null, null)
                         enableVibration(false)
@@ -80,10 +85,42 @@ class SleepGuardReceiver : BroadcastReceiver() {
             }
         }
 
+        fun scheduleDailyScheduleCheck(ctx: Context) {
+            val cfg = GuardPrefs.loadConfig(ctx)
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pi = PendingIntent.getBroadcast(
+                ctx,
+                REQ_SCHEDULE_CHECK,
+                Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_SCHEDULE_CHECK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.cancel(pi)
+            if (!cfg.scheduleOn) return
+
+            val nextNoon = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis() + 60_000L) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }.timeInMillis
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextNoon, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextNoon, pi)
+                }
+            } catch (_: SecurityException) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextNoon, pi)
+            }
+        }
+
         private fun computeNextWindowStart(startHour: Int): Long {
             val now = Calendar.getInstance()
             val hr = now.get(Calendar.HOUR_OF_DAY)
-            // Already inside night window (startHour..23 or 0..6) -> check in 10 minutes
             if (hr >= startHour || hr < 7) {
                 return System.currentTimeMillis() + 10L * 60_000L
             }
@@ -99,84 +136,82 @@ class SleepGuardReceiver : BroadcastReceiver() {
             return next.timeInMillis
         }
 
-        private fun buildAlarmBroadcastPendingIntent(
+        // Single-slot arming helper that never cancels other armed alarms
+        fun armOne(
             ctx: Context,
-            reqCode: Int,
-            timeStr: String,
-            cycles: Int,
+            triggerMs: Long,
             index: Int,
-            total: Int
-        ): PendingIntent {
+            total: Int,
+            cycles: Int,
+            reqCode: Int,
+            autoSnoozeCount: Int = 0,
+            isTest: Boolean = false
+        ) {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val timeStr = GuardPrefs.formatHM(triggerMs)
             val ringIntent = Intent(ctx, SleepGuardReceiver::class.java).apply {
                 action = ACTION_AUTO_ALARM_RING
                 putExtra("time", timeStr)
                 putExtra("cycles", cycles)
                 putExtra("index", index)
                 putExtra("total", total)
+                putExtra("reqCode", reqCode)
+                putExtra("plannedMs", triggerMs)
+                putExtra("autoSnoozeCount", autoSnoozeCount)
+                putExtra("isTest", isTest)
             }
-            return PendingIntent.getBroadcast(
+            val alarmPi = PendingIntent.getBroadcast(
                 ctx,
                 reqCode,
                 ringIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val showPi = PendingIntent.getActivity(
+                ctx,
+                reqCode + 200,
+                Intent(ctx, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            try {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerMs, showPi), alarmPi)
+            } catch (_: SecurityException) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, alarmPi)
+            }
         }
 
         fun scheduleAutoAlarms(ctx: Context, baseWakeMs: Long, cycles: Int, cfg: GuardConfig) {
             cancelAllAutoAlarms(ctx, clearFlags = false)
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val total = cfg.alarmCount.coerceIn(1, 7)
+            val total = cfg.alarmCount.coerceIn(1, 10)
+            val armed = mutableListOf<ArmedAlarm>()
 
             for (i in 0 until total) {
                 val triggerMs = baseWakeMs + i * cfg.alarmGap * 60_000L
-                val timeStr = GuardPrefs.formatHM(triggerMs)
-                val alarmPi = buildAlarmBroadcastPendingIntent(
-                    ctx, REQ_ALARM_BASE + i, timeStr, cycles, i + 1, total
-                )
-                val showPi = PendingIntent.getActivity(
-                    ctx,
-                    REQ_ALARM_BASE + 100 + i,
-                    Intent(ctx, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                try {
-                    am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerMs, showPi), alarmPi)
-                } catch (_: SecurityException) {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, alarmPi)
-                }
+                val reqCode = REQ_ALARM_BASE + i
+                armOne(ctx, triggerMs, i + 1, total, cycles, reqCode)
+                armed.add(ArmedAlarm(triggerMs, i + 1, total, reqCode))
             }
 
             val firstStr = GuardPrefs.formatHM(baseWakeMs)
             val lastMs = baseWakeMs + (total - 1) * cfg.alarmGap * 60_000L
             val rangeStr = if (total > 1) "$firstStr - ${GuardPrefs.formatHM(lastMs)}" else firstStr
             GuardPrefs.markAlarmSetTonight(ctx)
+            GuardPrefs.saveArmedAlarms(ctx, armed, cycles)
             GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, total, lastMs)
             postAutoSetNotification(ctx, firstStr, cycles, total)
+            LunaWidgetProvider.updateAll(ctx)
         }
 
         fun scheduleBackupTimestamps(ctx: Context, timestamps: List<Long>, cycles: Int) {
             cancelAllAutoAlarms(ctx, clearFlags = false)
             if (timestamps.isEmpty()) return
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val total = timestamps.size.coerceAtMost(10)
+            val armed = mutableListOf<ArmedAlarm>()
 
             for (i in 0 until total) {
                 val triggerMs = timestamps[i]
-                val timeStr = GuardPrefs.formatHM(triggerMs)
-                val alarmPi = buildAlarmBroadcastPendingIntent(
-                    ctx, REQ_ALARM_BASE + i, timeStr, cycles, i + 1, total
-                )
-                val showPi = PendingIntent.getActivity(
-                    ctx,
-                    REQ_ALARM_BASE + 100 + i,
-                    Intent(ctx, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                try {
-                    am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerMs, showPi), alarmPi)
-                } catch (_: SecurityException) {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, alarmPi)
-                }
+                val reqCode = REQ_ALARM_BASE + i
+                armOne(ctx, triggerMs, i + 1, total, cycles, reqCode)
+                armed.add(ArmedAlarm(triggerMs, i + 1, total, reqCode))
             }
 
             val firstStr = GuardPrefs.formatHM(timestamps.first())
@@ -184,56 +219,149 @@ class SleepGuardReceiver : BroadcastReceiver() {
             val lastStr = GuardPrefs.formatHM(lastMs)
             val rangeStr = if (total > 1) "$firstStr - $lastStr" else firstStr
             GuardPrefs.markAlarmSetTonight(ctx)
+            GuardPrefs.saveArmedAlarms(ctx, armed, cycles)
             GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, total, lastMs)
             postBackupScheduledNotification(ctx, rangeStr, total)
+            LunaWidgetProvider.updateAll(ctx)
         }
 
-        private fun postBackupScheduledNotification(ctx: Context, rangeStr: String, count: Int) {
+        // Snooze uses dedicated REQ_SNOOZE so remaining backup alarms stay intact
+        fun scheduleSnooze(
+            ctx: Context,
+            triggerMs: Long,
+            cycles: Int,
+            index: Int,
+            total: Int,
+            autoSnoozeCount: Int = 0
+        ) {
+            armOne(ctx, triggerMs, index, total, cycles, REQ_SNOOZE, autoSnoozeCount = autoSnoozeCount)
+            GuardPrefs.addOrUpdateArmedAlarm(
+                ctx,
+                ArmedAlarm(triggerMs, index, total, REQ_SNOOZE, autoSnoozeCount),
+                cycles
+            )
+            GuardPrefs.recordSnoozeTonight(ctx)
+            val (all, _) = GuardPrefs.loadArmedAlarms(ctx)
+            val future = all.filter { it.ms > System.currentTimeMillis() - 60_000L }.sortedBy { it.ms }
+            if (future.isNotEmpty()) {
+                val firstStr = GuardPrefs.formatHM(future.first().ms)
+                val lastStr = GuardPrefs.formatHM(future.last().ms)
+                val rangeStr = if (future.size > 1) "$firstStr - $lastStr" else firstStr
+                GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, future.size, future.last().ms)
+            }
+            LunaWidgetProvider.updateAll(ctx)
+        }
+
+        // Test alarm uses dedicated REQ_TEST and never cancels real armed alarms
+        fun scheduleTestAlarm(ctx: Context, delayMs: Long = 5_000L) {
+            val triggerMs = System.currentTimeMillis() + delayMs
+            armOne(ctx, triggerMs, index = 1, total = 1, cycles = 5, reqCode = REQ_TEST, isTest = true)
+        }
+
+        fun rearmPersistedAlarms(ctx: Context) {
+            val (alarms, cycles) = GuardPrefs.loadArmedAlarms(ctx)
+            val now = System.currentTimeMillis()
+            val stillFuture = mutableListOf<ArmedAlarm>()
+
+            for (a in alarms) {
+                when {
+                    a.ms > now -> {
+                        armOne(ctx, a.ms, a.index, a.total, cycles, a.reqCode, a.autoSnoozeCount)
+                        stillFuture.add(a)
+                    }
+                    now - a.ms <= 10L * 60_000L -> {
+                        // Missed within 10 minutes during reboot -> fire immediately
+                        launchFullScreenAlarm(
+                            ctx, GuardPrefs.formatHM(a.ms), cycles, a.index, a.total,
+                            a.reqCode, a.ms, a.autoSnoozeCount, isTest = false
+                        )
+                    }
+                }
+            }
+
+            if (stillFuture.isEmpty()) {
+                GuardPrefs.clearArmedAlarms(ctx)
+                GuardPrefs.clearActiveAlarmDisplay(ctx)
+            } else {
+                GuardPrefs.saveArmedAlarms(ctx, stillFuture, cycles)
+                val sorted = stillFuture.sortedBy { it.ms }
+                val firstStr = GuardPrefs.formatHM(sorted.first().ms)
+                val lastStr = GuardPrefs.formatHM(sorted.last().ms)
+                val rangeStr = if (sorted.size > 1) "$firstStr - $lastStr" else firstStr
+                GuardPrefs.saveAutoAlarmInfo(ctx, rangeStr, cycles, sorted.size, sorted.last().ms)
+            }
+            LunaWidgetProvider.updateAll(ctx)
+        }
+
+        fun ensureRepeatingScheduleArmed(ctx: Context) {
+            val cfg = GuardPrefs.loadConfig(ctx)
+            scheduleDailyScheduleCheck(ctx)
+            if (!cfg.scheduleOn) return
+
+            val (existing, _) = GuardPrefs.loadArmedAlarms(ctx)
+            val now = System.currentTimeMillis()
+            if (existing.any { it.ms > now }) return
+
+            val nextWakeMs = GuardPrefs.computeNextScheduledWakeMs(now, cfg)
+            val timestamps = GuardPrefs.buildBackupTimestamps(nextWakeMs, cfg.alarmCount, cfg.alarmGap)
+            scheduleBackupTimestamps(ctx, timestamps, cycles = 5)
+        }
+
+        private fun cancelReqCode(ctx: Context, am: AlarmManager, reqCode: Int) {
+            val pi = PendingIntent.getBroadcast(
+                ctx,
+                reqCode,
+                Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_AUTO_ALARM_RING),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                am.cancel(pi)
+                pi.cancel()
+            }
+        }
+
+        fun cancelAllAutoAlarms(ctx: Context, clearFlags: Boolean = true) {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            for (i in 0 until 12) {
+                cancelReqCode(ctx, am, REQ_ALARM_BASE + i)
+            }
+            cancelReqCode(ctx, am, REQ_SNOOZE)
+            cancelReqCode(ctx, am, REQ_TEST)
+
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_AUTO_SET_ID)
+            nm.cancel(NOTIF_RINGING_ID)
+            nm.cancel(7004)
+            GuardPrefs.clearArmedAlarms(ctx)
+            GuardPrefs.clearActiveAlarmDisplay(ctx)
+            if (clearFlags) {
+                GuardPrefs.clearAlarmSetTonight(ctx)
+                scheduleNextGuardCheck(ctx)
+            }
+            LunaWidgetProvider.updateAll(ctx)
+        }
+
+        private fun postBackupScheduledNotification(ctx: Context, rangeStr: String, total: Int) {
             ensureChannels(ctx)
             val openPi = PendingIntent.getActivity(
-                ctx, 25, Intent(ctx, MainActivity::class.java),
+                ctx, 31, Intent(ctx, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val cancelPi = PendingIntent.getBroadcast(
-                ctx, 26, Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_CANCEL_AUTO_ALARM),
+                ctx, 32, Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_CANCEL_AUTO_ALARM),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val title = if (count > 1) "$count alarms armed" else "Alarm armed"
+            val title = if (total > 1) "$total alarms armed" else "Alarm armed"
             val notif = NotificationCompat.Builder(ctx, CHANNEL_GUARD)
                 .setSmallIcon(R.drawable.ic_moon)
                 .setContentTitle(title)
-                .setContentText("$rangeStr · Dismissing any cancels the rest")
+                .setContentText(rangeStr)
                 .setContentIntent(openPi)
                 .setSilent(true)
                 .addAction(0, "Cancel all", cancelPi)
                 .build()
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_AUTO_SET_ID, notif)
-        }
-
-        fun cancelAllAutoAlarms(ctx: Context, clearFlags: Boolean = true) {
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            for (i in 0 until 12) {
-                val pi = PendingIntent.getBroadcast(
-                    ctx,
-                    REQ_ALARM_BASE + i,
-                    Intent(ctx, SleepGuardReceiver::class.java).setAction(ACTION_AUTO_ALARM_RING),
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (pi != null) {
-                    am.cancel(pi)
-                    pi.cancel()
-                }
-            }
-            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(NOTIF_AUTO_SET_ID)
-            nm.cancel(NOTIF_RINGING_ID)
-            nm.cancel(7004)
-            GuardPrefs.clearActiveAlarmDisplay(ctx)
-            if (clearFlags) {
-                GuardPrefs.clearAlarmSetTonight(ctx)
-                scheduleNextGuardCheck(ctx)
-            }
         }
 
         fun postReminderNotification(ctx: Context, cfg: GuardConfig) {
@@ -287,39 +415,100 @@ class SleepGuardReceiver : BroadcastReceiver() {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_AUTO_SET_ID, notif)
         }
+
+        fun launchFullScreenAlarm(
+            ctx: Context,
+            timeStr: String,
+            cycles: Int,
+            idx: Int,
+            total: Int,
+            reqCode: Int = REQ_ALARM_BASE,
+            plannedMs: Long = System.currentTimeMillis(),
+            autoSnoozeCount: Int = 0,
+            isTest: Boolean = false
+        ) {
+            val svcIntent = Intent(ctx, AlarmPlaybackService::class.java).apply {
+                action = AlarmPlaybackService.ACTION_START
+                putExtra("time", timeStr)
+                putExtra("cycles", cycles)
+                putExtra("index", idx)
+                putExtra("total", total)
+                putExtra("reqCode", reqCode)
+                putExtra("plannedMs", plannedMs)
+                putExtra("autoSnoozeCount", autoSnoozeCount)
+                putExtra("isTest", isTest)
+            }
+            try {
+                ctx.startForegroundService(svcIntent)
+            } catch (_: Exception) {
+                runCatching { ctx.startService(svcIntent) }
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
+                rearmPersistedAlarms(context)
+                ensureRepeatingScheduleArmed(context)
                 scheduleNextGuardCheck(context)
             }
 
+            ACTION_SCHEDULE_CHECK -> {
+                ensureRepeatingScheduleArmed(context)
+            }
+
             ACTION_CANCEL_AUTO_ALARM -> {
+                val planned = AlarmPlaybackService.currentPlannedMs
+                val wasRinging = AlarmPlaybackService.isRinging
+                val wasTest = AlarmPlaybackService.currentIsTest
                 AlarmPlaybackService.stopNow(context, cancelAllFuture = true)
                 cancelAllAutoAlarms(context, clearFlags = true)
+                if (wasRinging && !wasTest) {
+                    GuardPrefs.recordWakeDismiss(context, planned)
+                    ensureRepeatingScheduleArmed(context)
+                }
             }
 
             ACTION_DISMISS_RING -> {
                 val remaining = intent.getIntExtra("remaining", 0)
+                val reqCode = intent.getIntExtra("reqCode", REQ_ALARM_BASE)
+                val plannedMs = intent.getLongExtra("plannedMs", System.currentTimeMillis())
+                val isTest = intent.getBooleanExtra("isTest", false)
                 val stopIntent = Intent(context, AlarmPlaybackService::class.java).apply {
-                    action = if (remaining > 0) AlarmPlaybackService.ACTION_STOP_CURRENT else AlarmPlaybackService.ACTION_STOP
+                    action = if (remaining > 0 && !isTest) AlarmPlaybackService.ACTION_STOP_CURRENT else AlarmPlaybackService.ACTION_STOP
                     putExtra("remaining", remaining)
+                    putExtra("reqCode", reqCode)
+                    putExtra("plannedMs", plannedMs)
+                    putExtra("isTest", isTest)
                 }
-                if (remaining == 0) {
+                if (isTest) {
+                    AlarmPlaybackService.stopNow(context, cancelAllFuture = false)
+                } else if (remaining == 0) {
                     AlarmPlaybackService.stopNow(context, cancelAllFuture = true)
+                    GuardPrefs.recordWakeDismiss(context, plannedMs)
+                    ensureRepeatingScheduleArmed(context)
                 } else {
                     runCatching { context.startService(stopIntent) }.onFailure {
                         AlarmPlaybackService.stopNow(context, cancelAllFuture = false)
+                        GuardPrefs.removeArmedAlarm(context, reqCode)
                     }
                 }
             }
 
             ACTION_SNOOZE_RING -> {
                 val cycles = intent.getIntExtra("cycles", 5)
+                val idx = intent.getIntExtra("index", 1)
+                val total = intent.getIntExtra("total", 1)
+                val isTest = intent.getBooleanExtra("isTest", false)
                 AlarmPlaybackService.stopNow(context, cancelAllFuture = false)
-                val triggerMs = System.currentTimeMillis() + 9L * 60_000L
-                scheduleBackupTimestamps(context, listOf(triggerMs), cycles)
+                if (!isTest) {
+                    val triggerMs = System.currentTimeMillis() + 9L * 60_000L
+                    scheduleSnooze(context, triggerMs, cycles, idx, total)
+                }
             }
 
             ACTION_SKIP_TONIGHT -> {
@@ -329,7 +518,7 @@ class SleepGuardReceiver : BroadcastReceiver() {
             }
 
             ACTION_TEST_5S -> {
-                scheduleBackupTimestamps(context, listOf(System.currentTimeMillis() + 5_000L), 5)
+                scheduleTestAlarm(context, 5_000L)
             }
 
             ACTION_QUICK_SET_OPTIMAL -> {
@@ -345,7 +534,11 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 val cycles = intent.getIntExtra("cycles", 5)
                 val idx = intent.getIntExtra("index", 1)
                 val total = intent.getIntExtra("total", 1)
-                launchFullScreenAlarm(context, timeStr, cycles, idx, total)
+                val reqCode = intent.getIntExtra("reqCode", REQ_ALARM_BASE)
+                val plannedMs = intent.getLongExtra("plannedMs", System.currentTimeMillis())
+                val autoSnoozeCount = intent.getIntExtra("autoSnoozeCount", 0)
+                val isTest = intent.getBooleanExtra("isTest", false)
+                launchFullScreenAlarm(context, timeStr, cycles, idx, total, reqCode, plannedMs, autoSnoozeCount, isTest)
             }
 
             ACTION_GUARD_CHECK -> {
@@ -369,7 +562,6 @@ class SleepGuardReceiver : BroadcastReceiver() {
             return
         }
 
-        // Send 1 gentle bedtime reminder at start of night window if enabled
         if (cfg.reminderEnabled && !GuardPrefs.wasRemindedTonight(ctx)) {
             GuardPrefs.markRemindedTonight(ctx)
             postReminderNotification(ctx, cfg)
@@ -392,32 +584,14 @@ class SleepGuardReceiver : BroadcastReceiver() {
                 GuardPrefs.setIdleStartMs(ctx, now)
                 scheduleNextGuardCheck(ctx, 10L * 60_000L)
             } else if (now - idleStart >= cfg.idleMins * 60_000L) {
-                // Phone stayed locked on the charger past idle threshold -> auto-arm optimal cycles!
                 val opt = GuardPrefs.computeOptimalWake(idleStart, cfg)
                 scheduleAutoAlarms(ctx, opt.wakeMs, opt.cycles, cfg)
             } else {
                 scheduleNextGuardCheck(ctx, 10L * 60_000L)
             }
         } else {
-            // User is actively using the phone or unplugged -> reset idle timer
             GuardPrefs.setIdleStartMs(ctx, 0L)
             scheduleNextGuardCheck(ctx, 10L * 60_000L)
-        }
-    }
-
-    private fun launchFullScreenAlarm(ctx: Context, timeStr: String, cycles: Int, idx: Int, total: Int) {
-        val svcIntent = Intent(ctx, AlarmPlaybackService::class.java).apply {
-            action = AlarmPlaybackService.ACTION_START
-            putExtra("time", timeStr)
-            putExtra("cycles", cycles)
-            putExtra("index", idx)
-            putExtra("total", total)
-        }
-        try {
-            ctx.startForegroundService(svcIntent)
-        } catch (_: Exception) {
-            // Fallback if foreground service blocked
-            runCatching { ctx.startService(svcIntent) }
         }
     }
 }

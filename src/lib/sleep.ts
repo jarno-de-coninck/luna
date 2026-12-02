@@ -2,6 +2,7 @@ import { detectLang, type Lang, type LangSetting, type Strings } from './i18n';
 
 export type AlarmTone = 'chimes' | 'pulse' | 'radar';
 export type OledStyle = 'soft' | 'dim' | 'red' | 'blackout';
+export type DismissChallenge = 'hold' | 'math';
 
 export interface NightstandPerms {
   dnd: boolean;
@@ -17,6 +18,10 @@ export interface SleepPrefs {
   deadline: string;
   alarmCount: number;
   alarmGap: number;
+  dismissChallenge: DismissChallenge;
+  scheduleOn: boolean;
+  weekdayWake: string;
+  weekendWake: string;
   guardEnabled: boolean;
   reminderEnabled: boolean;
   guardStartTime: string;
@@ -46,6 +51,13 @@ export interface SleepSession {
   mins?: number;
 }
 
+export interface WakeRecord {
+  night: string;
+  plannedMs: number;
+  dismissedMs: number;
+  snoozes: number;
+}
+
 export interface GuardStatus {
   armedTonight: boolean;
   autoSetActive: boolean;
@@ -72,6 +84,7 @@ declare global {
       getGuardStatus?: () => string;
       cancelAutoAlarms?: () => void;
       testReminderNotification?: () => void;
+      testNativeAlarm?: () => void;
       getAppVersion?: () => string;
       openExternalUrl?: (url: string) => void;
       canInstallUpdates?: () => boolean;
@@ -80,6 +93,13 @@ declare global {
       stopRingingAlarm?: () => void;
       canUseFullScreenAlarm?: () => boolean;
       openFullScreenAlarmSettings?: () => void;
+      isIgnoringBatteryOptimizations?: () => boolean;
+      requestIgnoreBatteryOptimizations?: () => void;
+      getAlarmVolumePercent?: () => number;
+      raiseAlarmVolume?: () => void;
+      saveWebState?: (json: string) => void;
+      loadWebState?: () => string;
+      getWakeHistory?: () => string;
       pickAlarmTone?: () => void;
       getAlarmToneTitle?: () => string;
     };
@@ -91,7 +111,7 @@ export function resolveLang(setting: LangSetting): Lang {
 }
 
 export function hapticTap(): void {
-  if (navigator.vibrate) {
+  if (typeof navigator !== 'undefined' && navigator.vibrate) {
     try {
       navigator.vibrate(10);
     } catch {
@@ -111,6 +131,10 @@ export function getDefaultPrefs(): SleepPrefs {
     deadline: '07:30',
     alarmCount: 1,
     alarmGap: 3,
+    dismissChallenge: 'hold',
+    scheduleOn: false,
+    weekdayWake: '07:00',
+    weekendWake: '09:30',
     guardEnabled: true,
     reminderEnabled: true,
     guardStartTime: '23:00',
@@ -180,7 +204,7 @@ export function computeBedtimes(nowMs: number, wakeTime: string, prefs: SleepPre
 }
 
 export function readNightstandPerms(): NightstandPerms | null {
-  if (!window.LunaAndroid?.getNightstandPermissions) return null;
+  if (typeof window === 'undefined' || !window.LunaAndroid?.getNightstandPermissions) return null;
   try {
     return JSON.parse(window.LunaAndroid.getNightstandPermissions()) as NightstandPerms;
   } catch {
@@ -188,7 +212,37 @@ export function readNightstandPerms(): NightstandPerms | null {
   }
 }
 
-function compareSemver(a: string, b: string): number {
+export function readWakeHistory(): WakeRecord[] {
+  if (typeof window === 'undefined' || !window.LunaAndroid?.getWakeHistory) return [];
+  try {
+    const parsed = JSON.parse(window.LunaAndroid.getWakeHistory());
+    return Array.isArray(parsed) ? (parsed as WakeRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mirrorWebState(prefs: SleepPrefs, history: SleepSession[]): void {
+  if (typeof window === 'undefined' || !window.LunaAndroid?.saveWebState) return;
+  try {
+    window.LunaAndroid.saveWebState(JSON.stringify({ prefs, history }));
+  } catch {
+    // Ignore
+  }
+}
+
+export function restoreNativeWebState(): { prefs?: Partial<SleepPrefs>; history?: SleepSession[] } | null {
+  if (typeof window === 'undefined' || !window.LunaAndroid?.loadWebState) return null;
+  try {
+    const raw = window.LunaAndroid.loadWebState();
+    if (!raw) return null;
+    return JSON.parse(raw) as { prefs?: Partial<SleepPrefs>; history?: SleepSession[] };
+  } catch {
+    return null;
+  }
+}
+
+export function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/, '').split('.').map(Number);
   const pb = b.replace(/^v/, '').split('.').map(Number);
   for (let i = 0; i < 3; i++) {
@@ -199,13 +253,13 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function checkApkUpdate(): Promise<{ current: string; latest: string; hasUpdate: boolean } | null> {
-  if (!window.LunaAndroid?.getAppVersion) return null;
+  if (typeof window === 'undefined' || !window.LunaAndroid?.getAppVersion) return null;
   const current = window.LunaAndroid.getAppVersion() || '1.0.0';
   try {
     const res = await fetch('https://api.github.com/repos/jarno-de-coninck/luna/releases/latest');
     if (!res.ok) return { current, latest: current, hasUpdate: false };
     const data = await res.json();
-    const match = String(data.name || data.body || '').match(/(\d+\.\d+\.\d+)/);
+    const match = String(data.name || data.tag_name || data.body || '').match(/(\d+\.\d+\.\d+)/);
     const latest = match ? match[1] : current;
     return { current, latest, hasUpdate: compareSemver(latest, current) > 0 };
   } catch {
@@ -214,7 +268,7 @@ export async function checkApkUpdate(): Promise<{ current: string; latest: strin
 }
 
 export function syncNativeGuard(prefs: SleepPrefs): void {
-  if (!window.LunaAndroid?.syncGuardConfig) return;
+  if (typeof window === 'undefined' || !window.LunaAndroid?.syncGuardConfig) return;
   const [sh, sm] = (prefs.guardStartTime || '23:00').split(':').map(Number);
   window.LunaAndroid.syncGuardConfig(
     JSON.stringify({
@@ -228,13 +282,18 @@ export function syncNativeGuard(prefs: SleepPrefs): void {
       deadlineOn: prefs.deadlineOn,
       deadline: prefs.deadline,
       alarmCount: prefs.alarmCount,
-      alarmGap: prefs.alarmGap
+      alarmGap: prefs.alarmGap,
+      ramp: prefs.ramp,
+      dismissChallenge: prefs.dismissChallenge,
+      scheduleOn: prefs.scheduleOn,
+      weekdayWake: prefs.weekdayWake,
+      weekendWake: prefs.weekendWake
     })
   );
 }
 
 export function readNativeGuardStatus(): GuardStatus | null {
-  if (!window.LunaAndroid?.getGuardStatus) return null;
+  if (typeof window === 'undefined' || !window.LunaAndroid?.getGuardStatus) return null;
   try {
     return JSON.parse(window.LunaAndroid.getGuardStatus()) as GuardStatus;
   } catch {
@@ -286,7 +345,7 @@ export function setClockAlarms(
   const timestamps = buildAlarmTimestamps(baseWakeMs, count, gapMins, maxWakeMs);
   const times = timestamps.map((ms) => fmtHM(new Date(ms)));
 
-  if (window.LunaAndroid?.setMultiAlarms) {
+  if (typeof window !== 'undefined' && window.LunaAndroid?.setMultiAlarms) {
     const ok = window.LunaAndroid.setMultiAlarms(JSON.stringify(timestamps), baseLabel, cycles);
     if (ok) return { times, native: true };
   }

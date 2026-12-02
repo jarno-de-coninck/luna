@@ -1,6 +1,7 @@
 package dev.jarno.luna
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
@@ -15,13 +16,26 @@ data class GuardConfig(
     val deadlineOn: Boolean = false,
     val deadline: String = "07:30",
     val alarmCount: Int = 1,
-    val alarmGap: Int = 3
+    val alarmGap: Int = 3,
+    val ramp: Boolean = true,
+    val dismissChallenge: String = "hold",
+    val scheduleOn: Boolean = false,
+    val weekdayWake: String = "07:00",
+    val weekendWake: String = "09:30"
 )
 
 data class OptimalWakeResult(
     val wakeMs: Long,
     val cycles: Int,
     val formatted: String
+)
+
+data class ArmedAlarm(
+    val ms: Long,
+    val index: Int,
+    val total: Int,
+    val reqCode: Int,
+    val autoSnoozeCount: Int = 0
 )
 
 object GuardPrefs {
@@ -31,17 +45,23 @@ object GuardPrefs {
 
     fun saveConfig(ctx: Context, jsonStr: String): GuardConfig {
         val j = runCatching { JSONObject(jsonStr) }.getOrNull() ?: JSONObject()
+        val challenge = if (j.optString("dismissChallenge", "hold") == "math") "math" else "hold"
         val cfg = GuardConfig(
             guardEnabled = j.optBoolean("guardEnabled", true),
             reminderEnabled = j.optBoolean("reminderEnabled", true),
             startHour = j.optInt("startHour", 23).coerceIn(20, 23),
             idleMins = j.optInt("idleMins", 60).coerceIn(15, 240),
             latency = j.optInt("latency", 15).coerceIn(0, 45),
-            cycleLen = j.optInt("cycleLen", 90).coerceIn(80, 105),
+            cycleLen = j.optInt("cycleLen", 90).coerceIn(75, 105),
             deadlineOn = j.optBoolean("deadlineOn", false),
             deadline = j.optString("deadline", "07:30"),
-            alarmCount = j.optInt("alarmCount", 1).coerceIn(1, 7),
-            alarmGap = j.optInt("alarmGap", 3).coerceIn(1, 15)
+            alarmCount = j.optInt("alarmCount", 1).coerceIn(1, 10),
+            alarmGap = j.optInt("alarmGap", 3).coerceIn(1, 15),
+            ramp = j.optBoolean("ramp", true),
+            dismissChallenge = challenge,
+            scheduleOn = j.optBoolean("scheduleOn", false),
+            weekdayWake = j.optString("weekdayWake", "07:00").ifBlank { "07:00" },
+            weekendWake = j.optString("weekendWake", "09:30").ifBlank { "09:30" }
         )
         sp(ctx).edit()
             .putBoolean("guardEnabled", cfg.guardEnabled)
@@ -54,6 +74,11 @@ object GuardPrefs {
             .putString("deadline", cfg.deadline)
             .putInt("alarmCount", cfg.alarmCount)
             .putInt("alarmGap", cfg.alarmGap)
+            .putBoolean("ramp", cfg.ramp)
+            .putString("dismissChallenge", cfg.dismissChallenge)
+            .putBoolean("scheduleOn", cfg.scheduleOn)
+            .putString("weekdayWake", cfg.weekdayWake)
+            .putString("weekendWake", cfg.weekendWake)
             .apply()
         return cfg
     }
@@ -69,8 +94,13 @@ object GuardPrefs {
             cycleLen = p.getInt("cycleLen", 90),
             deadlineOn = p.getBoolean("deadlineOn", false),
             deadline = p.getString("deadline", "07:30") ?: "07:30",
-            alarmCount = p.getInt("alarmCount", 1),
-            alarmGap = p.getInt("alarmGap", 3)
+            alarmCount = p.getInt("alarmCount", 1).coerceIn(1, 10),
+            alarmGap = p.getInt("alarmGap", 3).coerceIn(1, 15),
+            ramp = p.getBoolean("ramp", true),
+            dismissChallenge = p.getString("dismissChallenge", "hold") ?: "hold",
+            scheduleOn = p.getBoolean("scheduleOn", false),
+            weekdayWake = p.getString("weekdayWake", "07:00") ?: "07:00",
+            weekendWake = p.getString("weekendWake", "09:30") ?: "09:30"
         )
     }
 
@@ -159,6 +189,128 @@ object GuardPrefs {
         return obj.toString()
     }
 
+    // --- Persisted armed alarms (survives reboot & time/timezone changes) ---
+
+    fun saveArmedAlarms(ctx: Context, alarms: List<ArmedAlarm>, cycles: Int) {
+        val arr = JSONArray()
+        for (a in alarms) {
+            arr.put(
+                JSONObject()
+                    .put("ms", a.ms)
+                    .put("index", a.index)
+                    .put("total", a.total)
+                    .put("reqCode", a.reqCode)
+                    .put("autoSnoozeCount", a.autoSnoozeCount)
+            )
+        }
+        sp(ctx).edit()
+            .putString("persistedAlarms", arr.toString())
+            .putInt("persistedCycles", cycles)
+            .apply()
+    }
+
+    fun addOrUpdateArmedAlarm(ctx: Context, alarm: ArmedAlarm, cycles: Int) {
+        val (existing, _) = loadArmedAlarms(ctx)
+        val updated = existing.filter { it.reqCode != alarm.reqCode } + alarm
+        saveArmedAlarms(ctx, updated, cycles)
+    }
+
+    fun removeArmedAlarm(ctx: Context, reqCode: Int) {
+        val (existing, cycles) = loadArmedAlarms(ctx)
+        val remaining = existing.filter { it.reqCode != reqCode }
+        if (remaining.isEmpty()) {
+            clearArmedAlarms(ctx)
+        } else {
+            saveArmedAlarms(ctx, remaining, cycles)
+        }
+    }
+
+    fun loadArmedAlarms(ctx: Context): Pair<List<ArmedAlarm>, Int> {
+        val p = sp(ctx)
+        val raw = p.getString("persistedAlarms", null) ?: return Pair(emptyList(), 5)
+        val cycles = p.getInt("persistedCycles", 5)
+        val list = mutableListOf<ArmedAlarm>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    ArmedAlarm(
+                        ms = o.getLong("ms"),
+                        index = o.optInt("index", i + 1),
+                        total = o.optInt("total", arr.length()),
+                        reqCode = o.optInt("reqCode", 5000 + i),
+                        autoSnoozeCount = o.optInt("autoSnoozeCount", 0)
+                    )
+                )
+            }
+        }
+        return Pair(list, cycles)
+    }
+
+    fun clearArmedAlarms(ctx: Context) {
+        sp(ctx).edit()
+            .remove("persistedAlarms")
+            .remove("persistedCycles")
+            .apply()
+    }
+
+    // --- Planned vs actual wake history ---
+
+    fun recordSnoozeTonight(ctx: Context) {
+        val p = sp(ctx)
+        val key = currentNightKey()
+        val prevKey = p.getString("snoozeNightKey", null)
+        val count = if (prevKey == key) p.getInt("snoozeNightCount", 0) + 1 else 1
+        p.edit()
+            .putString("snoozeNightKey", key)
+            .putInt("snoozeNightCount", count)
+            .apply()
+    }
+
+    fun recordWakeDismiss(ctx: Context, plannedMs: Long, dismissedMs: Long = System.currentTimeMillis()) {
+        val p = sp(ctx)
+        val key = currentNightKey(dismissedMs)
+        val snoozes = if (p.getString("snoozeNightKey", null) == key) p.getInt("snoozeNightCount", 0) else 0
+        val existing = runCatching { JSONArray(p.getString("wakeHistory", "[]")) }.getOrElse { JSONArray() }
+        val next = JSONArray()
+        next.put(
+            JSONObject()
+                .put("night", key)
+                .put("plannedMs", if (plannedMs > 0L) plannedMs else dismissedMs)
+                .put("dismissedMs", dismissedMs)
+                .put("snoozes", snoozes)
+        )
+        for (i in 0 until existing.length()) {
+            if (next.length() >= 30) break
+            val item = existing.optJSONObject(i) ?: continue
+            if (item.optString("night") != key) {
+                next.put(item)
+            }
+        }
+        p.edit()
+            .putString("wakeHistory", next.toString())
+            .remove("snoozeNightKey")
+            .putInt("snoozeNightCount", 0)
+            .apply()
+    }
+
+    fun getWakeHistoryJson(ctx: Context): String {
+        return sp(ctx).getString("wakeHistory", "[]") ?: "[]"
+    }
+
+    // --- Web state mirror (prep for offline-bundled WebView migration) ---
+
+    fun saveWebState(ctx: Context, json: String) {
+        sp(ctx).edit().putString("webStateMirror", json).apply()
+    }
+
+    fun loadWebState(ctx: Context): String {
+        return sp(ctx).getString("webStateMirror", "") ?: ""
+    }
+
+    // --- Alarm tone ---
+
     fun saveAlarmTone(ctx: Context, uri: String, title: String) {
         sp(ctx).edit()
             .putString("alarmToneUri", uri)
@@ -200,12 +352,39 @@ object GuardPrefs {
             wakeMs = if (candidate <= dead.timeInMillis) candidate else dead.timeInMillis
         }
 
-        // Guard against any past timestamp
         val now = System.currentTimeMillis()
         if (wakeMs <= now + 60_000L) {
             wakeMs = now + cfg.cycleLen * 60_000L
             cycles = 1
         }
         return OptimalWakeResult(wakeMs, cycles, formatHM(wakeMs))
+    }
+
+    fun computeNextScheduledWakeMs(nowMs: Long, cfg: GuardConfig): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        for (dayOffset in 0..2) {
+            val probe = (cal.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_YEAR, dayOffset)
+                val dow = get(Calendar.DAY_OF_WEEK)
+                val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
+                val hm = if (isWeekend) cfg.weekendWake else cfg.weekdayWake
+                val parts = hm.split(":")
+                set(Calendar.HOUR_OF_DAY, parts.getOrNull(0)?.toIntOrNull() ?: 7)
+                set(Calendar.MINUTE, parts.getOrNull(1)?.toIntOrNull() ?: 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (probe.timeInMillis > nowMs + 30L * 60_000L) {
+                return probe.timeInMillis
+            }
+        }
+        return nowMs + 8L * 3600L * 1000L
+    }
+
+    fun buildBackupTimestamps(finalWakeMs: Long, count: Int, gapMins: Int): List<Long> {
+        val total = count.coerceIn(1, 10)
+        val spanMs = (total - 1).toLong() * gapMins * 60_000L
+        val firstMs = finalWakeMs - spanMs
+        return (0 until total).map { i -> firstMs + i.toLong() * gapMins * 60_000L }
     }
 }

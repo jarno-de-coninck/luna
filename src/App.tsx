@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Download, Moon, Settings } from 'lucide-react';
+import { ChevronLeft, Download, Moon, Settings, VolumeX } from 'lucide-react';
 import {
   APK_DOWNLOAD_URL,
   type GuardStatus,
   type NightstandPerms,
   type SleepPrefs,
   type SleepSession,
+  type WakeRecord,
   checkApkUpdate,
   computeBedtimes,
   fmtDur,
@@ -13,10 +14,13 @@ import {
   getDefaultPrefs,
   hapticTap,
   isNativeAndroid,
+  mirrorWebState,
   nextOccurrenceMs,
   readNativeGuardStatus,
   readNightstandPerms,
+  readWakeHistory,
   resolveLang,
+  restoreNativeWebState,
   setClockAlarms,
   syncNativeGuard
 } from './lib/sleep';
@@ -32,7 +36,11 @@ type MainMode = 'wake' | 'now';
 function loadPrefs(): SleepPrefs {
   const defaults = getDefaultPrefs();
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem('luna_prefs') || '{}') };
+    const raw = localStorage.getItem('luna_prefs');
+    if (raw) return { ...defaults, ...JSON.parse(raw) };
+    const restored = restoreNativeWebState();
+    if (restored?.prefs) return { ...defaults, ...restored.prefs };
+    return defaults;
   } catch {
     return defaults;
   }
@@ -40,7 +48,11 @@ function loadPrefs(): SleepPrefs {
 
 function loadHistory(): SleepSession[] {
   try {
-    return JSON.parse(localStorage.getItem('luna_history') || '[]');
+    const raw = localStorage.getItem('luna_history');
+    if (raw) return JSON.parse(raw);
+    const restored = restoreNativeWebState();
+    if (Array.isArray(restored?.history)) return restored.history;
+    return [];
   } catch {
     return [];
   }
@@ -51,6 +63,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prefs, setPrefs] = useState<SleepPrefs>(loadPrefs);
   const [history, setHistory] = useState<SleepSession[]>(loadHistory);
+  const [wakeHistory, setWakeHistory] = useState<WakeRecord[]>(() => readWakeHistory());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [planWake, setPlanWake] = useState(() => loadPrefs().deadline || '07:30');
   const [selectedCycles, setSelectedCycles] = useState(5);
@@ -66,6 +79,12 @@ export default function App() {
   const [nativeRinging, setNativeRinging] = useState(() => Boolean(window.LunaAndroid?.isAlarmRinging?.()));
   const [missingFullScreenPerm, setMissingFullScreenPerm] = useState(
     () => window.LunaAndroid?.canUseFullScreenAlarm?.() === false
+  );
+  const [batteryRestricted, setBatteryRestricted] = useState(
+    () => window.LunaAndroid?.isIgnoringBatteryOptimizations?.() === false
+  );
+  const [alarmVolPct, setAlarmVolPct] = useState<number | null>(() =>
+    window.LunaAndroid?.getAlarmVolumePercent ? window.LunaAndroid.getAlarmVolumePercent() : null
   );
   const [apkUpdate, setApkUpdate] = useState<{ current: string; latest: string; hasUpdate: boolean } | null>(null);
   const [updateState, setUpdateState] = useState<{ status: string; percent: number }>({ status: 'idle', percent: 0 });
@@ -91,10 +110,12 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('luna_prefs', JSON.stringify(prefs));
     syncNativeGuard(prefs);
+    mirrorWebState(prefs, history);
   }, [prefs]);
 
   useEffect(() => {
     localStorage.setItem('luna_history', JSON.stringify(history));
+    mirrorWebState(prefs, history);
   }, [history]);
 
   const triggerApkInstall = () => {
@@ -111,12 +132,12 @@ export default function App() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistration()
-        .then((reg) => reg?.update().catch(() => { }))
-        .catch(() => { });
+        .then((reg) => reg?.update().catch(() => {}))
+        .catch(() => {});
     }
     checkApkUpdate().then((info) => {
       if (!info) {
-        if (manual) showToast('Up to date');
+        if (manual) showToast(t.toastUpToDate);
         return;
       }
       setApkUpdate(info);
@@ -132,7 +153,7 @@ export default function App() {
           window.LunaAndroid.installApkUpdate(APK_DOWNLOAD_URL);
         }
       } else if (manual) {
-        showToast(`Up to date (v${info.current})`);
+        showToast(t.toastUpToDateVer(info.current));
       }
     });
   };
@@ -141,15 +162,15 @@ export default function App() {
     window.__lunaUpdateProgress = (percent: number, status: string) => {
       setUpdateState({ percent, status });
       if (status === 'permission') {
-        showToast('Allow installs from luna, then tap Update');
+        showToast(t.toastAllowInstalls);
       } else if (status === 'error') {
-        showToast('Update download failed');
+        showToast(t.toastDownloadFailed);
       }
     };
     return () => {
       delete window.__lunaUpdateProgress;
     };
-  }, []);
+  }, [t.toastAllowInstalls, t.toastDownloadFailed]);
 
   useEffect(() => {
     runUpdateCheck(false);
@@ -178,7 +199,7 @@ export default function App() {
 
   const releaseWakeLock = () => {
     window.LunaAndroid?.setKeepScreenOn?.(false);
-    wakeLockRef.current?.release().catch(() => { });
+    wakeLockRef.current?.release().catch(() => {});
     wakeLockRef.current = null;
   };
 
@@ -186,8 +207,13 @@ export default function App() {
     const refreshNative = () => {
       setGuardStatus(readNativeGuardStatus());
       setNightPerms(readNightstandPerms());
+      setWakeHistory(readWakeHistory());
       setNativeRinging(Boolean(window.LunaAndroid?.isAlarmRinging?.()));
       setMissingFullScreenPerm(window.LunaAndroid?.canUseFullScreenAlarm?.() === false);
+      setBatteryRestricted(window.LunaAndroid?.isIgnoringBatteryOptimizations?.() === false);
+      if (window.LunaAndroid?.getAlarmVolumePercent) {
+        setAlarmVolPct(window.LunaAndroid.getAlarmVolumePercent());
+      }
       if (armedTargetMs && !isRinging) acquireWakeLock();
     };
     const onVis = () => {
@@ -243,9 +269,9 @@ export default function App() {
       if (!res.native) {
         startNightstandFor(firstWakeMs, sessionInfo);
       } else if (res.times.length > 1) {
-        showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+        showToast(t.toastArmedMulti(res.times.length, `${res.times[0]} - ${res.times[res.times.length - 1]}`));
       } else {
-        showToast(`Alarm set for ${res.times[0]}`);
+        showToast(t.toastArmedSingle(res.times[0]));
       }
       return;
     }
@@ -259,16 +285,16 @@ export default function App() {
     if (!res.native) {
       startNightstandFor(firstAlarmMs, sessionInfo);
     } else if (res.times.length > 1) {
-      showToast(`Armed ${res.times.length} alarms (${res.times[0]} - ${res.times[res.times.length - 1]})`);
+      showToast(t.toastArmedMulti(res.times.length, `${res.times[0]} - ${res.times[res.times.length - 1]}`));
     } else {
-      showToast(`Alarm set for ${res.times[0]}`);
+      showToast(t.toastArmedSingle(res.times[0]));
     }
   };
 
   const handleCancelAlarms = () => {
     window.LunaAndroid?.cancelAutoAlarms?.();
     setGuardStatus(readNativeGuardStatus());
-    showToast('Alarms cancelled');
+    showToast(t.toastCancelled);
   };
 
   const handleStartNightstand = () => {
@@ -281,6 +307,18 @@ export default function App() {
       const wakeMs = nextOccurrenceMs(Date.now(), planWake, 30);
       startNightstandFor(wakeMs, info);
     }
+  };
+
+  const handleTestAlarm = () => {
+    if (nativeApp && window.LunaAndroid?.testNativeAlarm) {
+      window.LunaAndroid.testNativeAlarm();
+      showToast(t.toastTestScheduled);
+      return;
+    }
+    soundEngine.unlock();
+    setIsRinging(true);
+    setRingSubtitle(t.soundPreview);
+    soundEngine.startAlarm(prefs.tone, false);
   };
 
   const nowText = fmtHM(new Date(nowMs));
@@ -317,12 +355,13 @@ export default function App() {
                   hapticTap();
                   setMode((m) => (m === 'wake' ? 'now' : 'wake'));
                 }}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${mode === 'now'
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
+                  mode === 'now'
                     ? 'border-[#dcc8f5]/60 bg-[#c8a2e8]/22 text-white'
                     : 'border-white/10 bg-white/[0.05] text-[#9ea3b8]'
-                  }`}
+                }`}
               >
-                {mode === 'now' ? 'Wake at' : 'Sleep now'}
+                {mode === 'now' ? t.wakeAt : t.sleepNow}
               </button>
               <button
                 type="button"
@@ -347,12 +386,12 @@ export default function App() {
               window.LunaAndroid?.stopRingingAlarm?.();
               setNativeRinging(false);
               setGuardStatus(readNativeGuardStatus());
-              showToast('Alarm stopped');
+              showToast(t.toastStopped);
             }}
             className="flex items-center justify-between gap-2 rounded-[14px] border border-rose-400/60 bg-rose-500/25 px-4 py-3 text-left text-xs font-semibold text-white active:bg-rose-500/40"
           >
-            <span>Alarm is ringing</span>
-            <span className="rounded-full bg-rose-500/80 px-3 py-1 text-[11px] font-bold">Stop</span>
+            <span>{t.alarmRinging}</span>
+            <span className="rounded-full bg-rose-500/80 px-3 py-1 text-[11px] font-bold">{t.stop}</span>
           </button>
         )}
 
@@ -365,8 +404,48 @@ export default function App() {
             }}
             className="flex items-center justify-between gap-2 rounded-[14px] border border-amber-300/45 bg-amber-300/12 px-3.5 py-2.5 text-left text-xs text-amber-100 active:bg-amber-300/20"
           >
-            <span>Allow full-screen alarms so wake screens appear over lockscreen</span>
-            <span className="shrink-0 rounded-full bg-amber-300/25 px-2.5 py-0.5 text-[10px] font-semibold">Allow</span>
+            <span>{t.allowFullScreenBanner}</span>
+            <span className="shrink-0 rounded-full bg-amber-300/25 px-2.5 py-0.5 text-[10px] font-semibold">
+              {t.allow}
+            </span>
+          </button>
+        )}
+
+        {!settingsOpen && !missingFullScreenPerm && batteryRestricted && (
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              window.LunaAndroid?.requestIgnoreBatteryOptimizations?.();
+            }}
+            className="flex items-center justify-between gap-2 rounded-[14px] border border-amber-300/45 bg-amber-300/12 px-3.5 py-2.5 text-left text-xs text-amber-100 active:bg-amber-300/20"
+          >
+            <span>{t.allowBatteryBanner}</span>
+            <span className="shrink-0 rounded-full bg-amber-300/25 px-2.5 py-0.5 text-[10px] font-semibold">
+              {t.allow}
+            </span>
+          </button>
+        )}
+
+        {!settingsOpen && alarmVolPct !== null && alarmVolPct < 30 && (
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              window.LunaAndroid?.raiseAlarmVolume?.();
+              if (window.LunaAndroid?.getAlarmVolumePercent) {
+                setAlarmVolPct(window.LunaAndroid.getAlarmVolumePercent());
+              }
+            }}
+            className="flex items-center justify-between gap-2 rounded-[14px] border border-amber-300/45 bg-amber-300/12 px-3.5 py-2 text-left text-xs text-amber-100 active:bg-amber-300/20"
+          >
+            <span className="flex items-center gap-2">
+              <VolumeX className="h-3.5 w-3.5 shrink-0 text-amber-200" />
+              <span>{t.lowVolumeBanner(alarmVolPct)}</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-amber-300/25 px-2.5 py-0.5 text-[10px] font-semibold">
+              {t.raise}
+            </span>
           </button>
         )}
 
@@ -381,14 +460,14 @@ export default function App() {
               <Download className="h-3.5 w-3.5 text-[#e5d4f7]" />
               <span>
                 {updateState.status === 'downloading'
-                  ? `Downloading v${apkUpdate.latest}... ${updateState.percent}%`
+                  ? t.downloadingVersion(apkUpdate.latest, updateState.percent)
                   : updateState.status === 'installing'
-                    ? `Installing v${apkUpdate.latest}...`
-                    : `Update ready: v${apkUpdate.latest}`}
+                    ? t.installingVersion(apkUpdate.latest)
+                    : t.updateReady(apkUpdate.latest)}
               </span>
             </span>
             <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold">
-              {updateState.status === 'downloading' ? `${updateState.percent}%` : 'Update'}
+              {updateState.status === 'downloading' ? `${updateState.percent}%` : t.update}
             </span>
           </button>
         )}
@@ -398,23 +477,20 @@ export default function App() {
             t={t}
             prefs={prefs}
             history={history}
+            wakeHistory={wakeHistory}
             nativeApp={nativeApp}
             nightPerms={nightPerms}
             apkUpdate={apkUpdate}
             updateState={updateState}
             onPatchPrefs={patchPrefs}
-            onTestAlarm={() => {
-              soundEngine.unlock();
-              setIsRinging(true);
-              setRingSubtitle(t.soundPreview);
-              soundEngine.startAlarm(prefs.tone, false);
-            }}
+            onTestAlarm={handleTestAlarm}
             onClearHistory={() => setHistory([])}
             onDownloadApk={triggerApkInstall}
             onCheckUpdates={() => runUpdateCheck(true)}
           />
         ) : (
           <HeroHome
+            t={t}
             mode={mode}
             nowMs={minuteBucket}
             prefs={prefs}

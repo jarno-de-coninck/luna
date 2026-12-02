@@ -7,10 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -51,6 +54,7 @@ class MainActivity : AppCompatActivity() {
         SleepGuardReceiver.ensureChannels(this)
         requestNotificationPermissionIfNeeded()
         SleepGuardReceiver.scheduleNextGuardCheck(this)
+        SleepGuardReceiver.ensureRepeatingScheduleArmed(this)
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#07070b"))
@@ -104,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_RINGTONE_PICKER && resultCode == RESULT_OK && data != null) {
             @Suppress("DEPRECATION")
-            val uri = data.getParcelableExtra<android.net.Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            val uri = data.getParcelableExtra<Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             if (uri != null) {
                 val title = runCatching {
                     android.media.RingtoneManager.getRingtone(this, uri)?.getTitle(this)
@@ -258,6 +262,8 @@ class MainActivity : AppCompatActivity() {
             GuardPrefs.saveConfig(this@MainActivity, json)
             runOnUiThread { requestNotificationPermissionIfNeeded() }
             SleepGuardReceiver.scheduleNextGuardCheck(this@MainActivity)
+            SleepGuardReceiver.ensureRepeatingScheduleArmed(this@MainActivity)
+            LunaWidgetProvider.updateAll(this@MainActivity)
         }
 
         @JavascriptInterface
@@ -281,6 +287,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun testNativeAlarm() {
+            SleepGuardReceiver.scheduleTestAlarm(this@MainActivity, 3_000L)
+        }
+
+        @JavascriptInterface
         fun getAppVersion(): String {
             return runCatching {
                 packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
@@ -290,7 +301,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openExternalUrl(url: String) {
             runOnUiThread {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             }
         }
 
@@ -332,7 +343,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     val intent = Intent(
                         Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                        android.net.Uri.parse("package:$packageName")
+                        Uri.parse("package:$packageName")
                     )
                     runCatching { startActivity(intent) }
                 }
@@ -340,9 +351,54 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun isIgnoringBatteryOptimizations(): Boolean {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            return pm.isIgnoringBatteryOptimizations(packageName)
+        }
+
+        @SuppressLint("BatteryLife")
+        @JavascriptInterface
+        fun requestIgnoreBatteryOptimizations() {
+            runOnUiThread {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+                runCatching { startActivity(intent) }
+            }
+        }
+
+        @JavascriptInterface
+        fun getAlarmVolumePercent(): Int {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            return ((cur * 100) / max).coerceIn(0, 100)
+        }
+
+        @JavascriptInterface
+        fun raiseAlarmVolume() {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            val target = ((max * 80) / 100).coerceAtLeast(1)
+            runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, target, AudioManager.FLAG_SHOW_UI) }
+        }
+
+        @JavascriptInterface
+        fun saveWebState(json: String) {
+            GuardPrefs.saveWebState(this@MainActivity, json)
+        }
+
+        @JavascriptInterface
+        fun loadWebState(): String = GuardPrefs.loadWebState(this@MainActivity)
+
+        @JavascriptInterface
+        fun getWakeHistory(): String = GuardPrefs.getWakeHistoryJson(this@MainActivity)
+
+        @JavascriptInterface
         fun pickAlarmTone() {
             runOnUiThread {
-                val existing = GuardPrefs.getAlarmToneUri(this@MainActivity)?.let { android.net.Uri.parse(it) }
+                val existing = GuardPrefs.getAlarmToneUri(this@MainActivity)?.let { Uri.parse(it) }
                     ?: android.media.RingtoneManager.getActualDefaultRingtoneUri(
                         this@MainActivity, android.media.RingtoneManager.TYPE_ALARM
                     )

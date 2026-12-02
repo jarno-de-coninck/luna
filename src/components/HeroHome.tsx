@@ -1,4 +1,5 @@
 import { AlarmClock, Check, Minus, Moon, Plus } from 'lucide-react';
+import type { Strings } from '../lib/i18n';
 import {
   buildAlarmTimestamps,
   fmtDur,
@@ -12,6 +13,7 @@ import {
 } from '../lib/sleep';
 
 interface Props {
+  t: Strings;
   mode: 'wake' | 'now';
   nowMs: number;
   prefs: SleepPrefs;
@@ -26,12 +28,6 @@ interface Props {
   onStartNightstand: () => void;
 }
 
-const DURATION_OPTIONS = [
-  { cycles: 4, label: 'Short' },
-  { cycles: 5, label: 'Ideal' },
-  { cycles: 6, label: 'Long' }
-];
-
 function stepTime(hhmm: string, deltaMins: number): string {
   const [h, m] = (hhmm || '07:30').split(':').map(Number);
   const total = (((h || 0) * 60 + (m || 0) + deltaMins) % 1440 + 1440) % 1440;
@@ -39,6 +35,7 @@ function stepTime(hhmm: string, deltaMins: number): string {
 }
 
 export function HeroHome({
+  t,
   mode,
   nowMs,
   prefs,
@@ -78,17 +75,23 @@ export function HeroHome({
       : previewTimes[0] || displayWakeStr;
 
   const alarmSummary =
-    prefs.alarmCount > 1 ? `${prefs.alarmCount} alarms · ${rangeStr}` : `1 alarm · ${rangeStr}`;
+    prefs.alarmCount > 1 ? t.alarmSummaryMulti(prefs.alarmCount, rangeStr) : t.alarmSummarySingle(rangeStr);
 
   const isArmedActive = Boolean(guardStatus?.autoSetActive);
   const armedMatchesCurrent = isArmedActive && guardStatus?.autoTime === rangeStr;
+
+  const durationOptions = [
+    { cycles: 4, label: t.durShort },
+    { cycles: 5, label: t.durIdeal },
+    { cycles: 6, label: t.durLong }
+  ];
 
   return (
     <main className="animate-tab flex flex-1 flex-col justify-between pt-2 pb-1">
       {/* Centered Hero Clock */}
       <div className="my-auto flex w-full flex-col items-center space-y-5 text-center">
         <div className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#84899e]">
-          {isNow ? 'Wake up at' : 'Wake up'}
+          {isNow ? t.wakeUpAt : t.wakeUp}
         </div>
 
         {/* Giant Clock + Inline Step Buttons */}
@@ -96,7 +99,7 @@ export function HeroHome({
           {!isNow && (
             <button
               type="button"
-              aria-label="Earlier 15 minutes"
+              aria-label="-15m"
               onClick={() => {
                 hapticTap();
                 onPlanWakeChange(stepTime(planWake, -15));
@@ -107,14 +110,14 @@ export function HeroHome({
             </button>
           )}
 
-          <label className="relative select-none cursor-pointer">
+          <label className="relative cursor-pointer select-none">
             <span className="block text-[68px] font-light leading-none tracking-[-0.04em] tabular-nums text-white">
               {displayWakeStr}
             </span>
             {!isNow && (
               <input
                 type="time"
-                aria-label="Wake up time"
+                aria-label={t.wakeUp}
                 value={planWake}
                 onChange={(e) => {
                   if (e.target.value) onPlanWakeChange(e.target.value);
@@ -127,7 +130,7 @@ export function HeroHome({
           {!isNow && (
             <button
               type="button"
-              aria-label="Later 15 minutes"
+              aria-label="+15m"
               onClick={() => {
                 hapticTap();
                 onPlanWakeChange(stepTime(planWake, 15));
@@ -145,13 +148,13 @@ export function HeroHome({
             <Moon className="h-3.5 w-3.5 text-[#c8a2e8]" />
             {isNow ? (
               <>
-                <span className="font-medium text-white">Sleep now</span>
+                <span className="font-medium text-white">{t.sleepNow}</span>
                 <span className="text-[#6e7389]">·</span>
-                <span className="text-emerald-300">{cycles} cycles</span>
+                <span className="text-emerald-300">{t.cycleCount(cycles)}</span>
               </>
             ) : (
               <>
-                <span className="font-medium text-white">Bed {activeBedtime.time}</span>
+                <span className="font-medium text-white">{t.bedLabel(activeBedtime.time)}</span>
                 <span className="text-[#6e7389]">·</span>
                 <span className={activeBedtime.passed ? 'text-[#84899e]' : 'text-emerald-300'}>
                   {activeBedtime.relativeText}
@@ -161,11 +164,16 @@ export function HeroHome({
           </div>
 
           <div className="text-xs tabular-nums text-[#6e7389]">{alarmSummary}</div>
+          {prefs.scheduleOn && (
+            <div className="text-[11px] tabular-nums text-[#8d79a8]">
+              {t.scheduleSummary(prefs.weekdayWake, prefs.weekendWake)}
+            </div>
+          )}
         </div>
 
-        {/* Duration Cards (6h Short / 7h 30m Ideal / 9h Long) */}
+        {/* Duration Cards */}
         <div className="grid w-full grid-cols-3 gap-2.5 pt-2">
-          {DURATION_OPTIONS.map((opt) => {
+          {durationOptions.map((opt) => {
             const on = cycles === opt.cycles;
             return (
               <button
@@ -196,7 +204,7 @@ export function HeroHome({
         {isArmedActive && !armedMatchesCurrent && (
           <div className="flex items-center justify-between gap-2 rounded-[14px] border border-emerald-300/30 bg-emerald-300/10 px-3.5 py-2 text-xs">
             <span className="tabular-nums text-emerald-200">
-              Active: <strong>{guardStatus?.autoTime}</strong>
+              {t.activeLabel}: <strong>{guardStatus?.autoTime}</strong>
             </span>
             <button
               type="button"
@@ -206,7 +214,7 @@ export function HeroHome({
               }}
               className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white"
             >
-              Cancel
+              {t.cancel}
             </button>
           </div>
         )}
@@ -222,7 +230,7 @@ export function HeroHome({
               className="flex flex-1 items-center justify-center gap-2 rounded-[16px] border border-emerald-300/45 bg-emerald-500/20 py-3.5 text-[14px] font-semibold text-emerald-200 transition active:scale-[0.98]"
             >
               <Check className="h-4 w-4 shrink-0" />
-              <span>Armed · Cancel</span>
+              <span>{t.armedCancel}</span>
             </button>
           ) : (
             <button
@@ -231,14 +239,14 @@ export function HeroHome({
               className="flex flex-1 items-center justify-center gap-2 rounded-[16px] border border-white/25 bg-gradient-to-b from-[#dcc8f5]/28 to-[#947cd4]/36 py-3.5 text-[14px] font-semibold text-white shadow-[0_10px_28px_rgba(148,124,212,0.24)] transition active:scale-[0.98]"
             >
               <AlarmClock className="h-4 w-4 shrink-0" />
-              <span>{prefs.alarmCount > 1 ? 'Set alarms' : 'Set alarm'}</span>
+              <span>{prefs.alarmCount > 1 ? t.setAlarms : t.setAlarm}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onStartNightstand}
-            aria-label="Nightstand mode"
+            aria-label={t.nightstandMode}
             className="flex w-[52px] shrink-0 items-center justify-center rounded-[16px] border border-white/10 bg-white/[0.05] text-[#c8a2e8] transition active:scale-95 active:bg-white/12"
           >
             <Moon className="h-4 w-4" />
